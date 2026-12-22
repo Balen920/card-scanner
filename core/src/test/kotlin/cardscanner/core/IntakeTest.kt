@@ -315,6 +315,24 @@ class IntakeTest {
         assertEquals(listOf(slickshot to 4), batch())
     }
 
+    @Test fun `another printing of the card below isn't that card`() {
+        scan(bolt); scan(slickshot)
+        scan(5) // also a Lightning Bolt
+        assertEquals(listOf(bolt to 1, slickshot to 1, 5 to 1), batch())
+    }
+
+    @Test fun `nobody digs for it anymore once a few more cards lie on top`() {
+        scan(bolt); scan(slickshot)
+        scan(forest); scan(terror); scan(copter)
+        scan(bolt)
+        assertEquals("still one that has come to light", 5, store.batch().sumOf { it.qty })
+        scan(copter) // everything is back in place
+        scan(slickshot); scan(forest); scan(terror); scan(bolt); scan(14)
+        assertEquals(10, store.batch().sumOf { it.qty })
+        scan(slickshot)
+        assertEquals("a second copy, further down the stack", 11, store.batch().sumOf { it.qty })
+    }
+
     @Test fun `cards that were already on their way are not affected`() {
         scan(bolt)
         val valuable = take()

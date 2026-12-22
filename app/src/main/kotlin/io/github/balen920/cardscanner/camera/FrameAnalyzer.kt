@@ -127,7 +127,7 @@ class FrameAnalyzer(photos: ReviewPhotos, private val listener: CardListener) : 
         /** The camera delivers its pictures on this thread. */
         val executor: Executor = Executors.newSingleThreadExecutor()
 
-        private const val POOL = 8
+        private const val POOL = 12
 
         /** Milliseconds after which a card has been left lying. */
         private const val BLINK_AFTER = 300L

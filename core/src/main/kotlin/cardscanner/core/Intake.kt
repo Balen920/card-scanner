@@ -44,8 +44,8 @@ class Intake(private val store: InventoryStore) {
         var line: CardLine? = null
         var unknown: Unknown? = null
 
-        /** The name as the camera reads it. */
-        var name: CardName? = null
+        /** What it is as far as the camera can tell, or what somebody said it is. */
+        var printing: Printing? = null
     }
 
     /** Cards that are still being read. */
@@ -55,8 +55,11 @@ class Intake(private val store: InventoryStore) {
     private val pile = ArrayDeque<Card>()
 
     /** Somebody was just told to pull out the card [valued], and may dig for it: the one [below] will come to light. */
-    private class Alert(val valued: CardName, val below: CardName?, val given: Long) {
+    private class Alert(val valued: Printing, val below: Printing?, val given: Long) {
         var digging = false
+
+        /** How many cards have been put down since. */
+        var followers = 0
     }
 
     private var alert: Alert? = null
@@ -81,15 +84,16 @@ class Intake(private val store: InventoryStore) {
         pile.firstOrNull { it.number == card }?.let { return improve(it, finding, time) }
         val new = waiting.remove(card) ?: return News.NOTHING // somebody took it back
         val match = finding.match
-        if (!new.kind.isCard(match) || isBeingDugUp(new, match?.printing?.name)) return News.NOTHING
+        if (!new.kind.isCard(match) || isBeingDugUp(new, match?.printing)) return News.NOTHING
         if (match == null) {
             putAside(new, finding)
             return News.NOTHING
         }
         if (new.kind == Take.Kind.AFTER_BREAK) {
             val top = pile.lastOrNull()
-            if (top != null && top.name == match.printing.name) return News.NOTHING
-            if (top != null && top.name == null) return improve(top, finding, time)
+            // From another angle it may look like another printing.
+            if (top != null && top.printing?.name == match.printing.name) return News.NOTHING
+            if (top != null && top.printing == null) return improve(top, finding, time)
         }
         put(new, match, finding)
         return if (isValuable(new, time)) News.VALUABLE else if (new.kind == Take.Kind.NEW) News.NOTHING else News.ADDED
@@ -99,29 +103,30 @@ class Intake(private val store: InventoryStore) {
      * Pulling a card out of the pile uncovers others for a moment: that card itself or the one below,
      * then the one that is put back on top. They have been counted already.
      */
-    private fun isBeingDugUp(card: Card, name: CardName?): Boolean {
+    private fun isBeingDugUp(card: Card, printing: Printing?): Boolean {
         val alert = alert ?: return false
         if (card.time < alert.given) return false // it was taken before anybody knew
-        if (card.time > alert.given + LONGEST_DIG) {
+        if (card.time > alert.given + LONGEST_DIG || alert.followers > MOST_FOLLOWERS) {
             this.alert = null
             return false
         }
-        if (name == null) return alert.digging
-        val top = pile.lastOrNull()?.name
-        if (name != top && (name == alert.valued || name == alert.below || (alert.digging && pile.takeLast(DEEPEST_DIG).any { it.name == name }))) {
+        if (printing == null) return alert.digging
+        val top = pile.lastOrNull()?.printing
+        val isBuried = printing == alert.valued || printing == alert.below ||
+            (alert.digging && pile.takeLast(MOST_FOLLOWERS + 2).any { it.printing == printing })
+        if (printing != top && isBuried) {
             alert.digging = true
             return true
         }
         if (!alert.digging) return false
         this.alert = null
-        return name == top && name != alert.valued
+        return printing == top && printing != alert.valued
     }
 
     private fun put(card: Card, match: CardMatch, finding: Finding, place: Int = store.nextPlace()) {
         card.line = store.add(line(card, match, finding).copy(place = place))
-        card.name = match.printing.name
-        if (card !in pile) pile += card
-        if (pile.size > REMEMBERED) pile.removeFirst()
+        card.printing = match.printing
+        if (card !in pile) pileUp(card)
     }
 
     private fun putAside(card: Card, finding: Finding) {
@@ -132,8 +137,13 @@ class Intake(private val store: InventoryStore) {
                 conditionGuessed = switches.condition == null, switches.language, switches.foil == true, card.time,
             ),
         )
+        pileUp(card)
+    }
+
+    private fun pileUp(card: Card) {
         pile += card
         if (pile.size > REMEMBERED) pile.removeFirst()
+        alert?.let { if (card.time >= it.given) it.followers++ }
     }
 
     private fun improve(card: Card, finding: Finding, time: Long): News {
@@ -145,7 +155,7 @@ class Intake(private val store: InventoryStore) {
             card.line = store.correct(before) { now ->
                 better.copy(rowId = now.rowId, qty = now.qty, time = now.time, place = now.place)
             }
-            card.name = match.printing.name
+            card.printing = match.printing
             if ((before.cents ?: 0) >= alertCents) return News.NOTHING // that is known already
         } else if (unknown != null) {
             store.remove(unknown)
@@ -159,7 +169,7 @@ class Intake(private val store: InventoryStore) {
         val line = card.line ?: return false
         if ((line.cents ?: 0) < alertCents) return false
         valuable = line
-        alert = Alert(card.name!!, pile.getOrNull(pile.indexOf(card) - 1)?.name, time)
+        alert = Alert(card.printing!!, pile.getOrNull(pile.indexOf(card) - 1)?.printing, time)
         return true
     }
 
@@ -211,7 +221,7 @@ class Intake(private val store: InventoryStore) {
     fun settle(card: Unknown, printing: Printing) {
         pile.firstOrNull { it.unknown?.rowId == card.rowId }?.let {
             it.unknown = null
-            it.name = printing.name
+            it.printing = printing
         }
         store.settle(card, printing)
     }
@@ -251,7 +261,9 @@ class Intake(private val store: InventoryStore) {
 
         /** So many cards may still be corrected. */
         const val REMEMBERED = 20
-        const val DEEPEST_DIG = 6
-        const val LONGEST_DIG = 15_000L // milliseconds from the sound to the first card that comes to light
+
+        /** Nobody goes on much longer than this before digging: cards, and milliseconds. */
+        const val MOST_FOLLOWERS = 3
+        const val LONGEST_DIG = 15_000L
     }
 }
