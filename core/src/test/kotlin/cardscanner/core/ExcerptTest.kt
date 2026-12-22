@@ -1,0 +1,44 @@
+package cardscanner.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExcerptTest {
+    private fun frame(photo: TestCard.Photo) = CardFrame(photo.corners.flatMap { listOf(it.first, it.second) }.toFloatArray())
+
+    @Test
+    fun `shows the card as it is, and knows where everything was`() {
+        for (rotation in listOf(0, 90, 270)) {
+            val photo = TestCard(TestCard.YELLOW).photograph(dx = 2f, dy = -3f, turn = 3f, rotation = rotation)
+            val frame = frame(photo)
+            val excerpt = Excerpt.of(photo.picture, frame)
+            assertEquals(excerpt.width * excerpt.height * 3 / 2, excerpt.pixels.size)
+            assertTrue("only a little around it", excerpt.width in (63 * photo.scale).toInt()..(76 * photo.scale).toInt() && excerpt.height in (88 * photo.scale).toInt()..(100 * photo.scale).toInt())
+            for ((across, down) in listOf(10f to 7f, 55f to 80f, 8f to 84f)) {
+                val x = frame.x(across, down)
+                val y = frame.y(across, down)
+                // The same spot in the excerpt, by its brightness and by the place it gives for text there.
+                val left = (0 until 400).first { shift -> (0..40).all { photo.picture.light((shift + it).toFloat(), 300f).toInt() == excerpt.at(it, 300 - top(photo, excerpt)) } }
+                val line = excerpt.line("x", Box(x - left - 3, y - top(photo, excerpt) - 3, x - left + 3, y - top(photo, excerpt) + 3), true)!!
+                assertEquals(across / 63, (line.left + line.right) / 2, 0.002f)
+                assertEquals(down / 88, line.middle, 0.002f)
+                assertEquals(true, line.mark)
+            }
+        }
+    }
+
+    private fun Excerpt.at(x: Int, y: Int) = pixels[y * width + x].toInt() and 0xFF
+
+    /** The row of the photo in which the excerpt begins. */
+    private fun top(photo: TestCard.Photo, excerpt: Excerpt): Int = (0 until 400).first { top ->
+        (0 until 400).any { left -> (0 until 120 step 7).all { photo.picture.light((left + it).toFloat(), (top + it).toFloat()).toInt() == excerpt.at(it, it) } }
+    }
+
+    @Test
+    fun `stays inside the picture`() {
+        val photo = TestCard().photograph()
+        val whole = Excerpt.of(photo.picture, CardFrame.of(Box(-20f, -20f, photo.picture.width + 20f, photo.picture.height + 20f)))
+        assertEquals(photo.picture.width to photo.picture.height, whole.width to whole.height)
+    }
+}

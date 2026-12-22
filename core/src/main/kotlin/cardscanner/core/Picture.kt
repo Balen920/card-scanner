@@ -44,6 +44,11 @@ class Picture(
 
     fun red(x: Float, y: Float): Float = between(red, (x - 0.5f) / 2, (y - 0.5f) / 2, width / 2, height / 2)
 
+    /** Copies the brightness of a part of the picture, row by row. */
+    internal fun copyLight(left: Int, top: Int, columns: Int, rows: Int, into: ByteArray) {
+        for (y in 0 until rows) for (x in 0 until columns) into[y * columns + x] = light[left + x, top + y].toByte()
+    }
+
     /** A photo of the card alone, straight, [columns] by [rows] pixels, each as 0xAARRGGBB. */
     fun straightened(frame: CardFrame, columns: Int, rows: Int): IntArray = IntArray(columns * rows) { i ->
         val across = (i % columns + 0.5f) * CardFrame.WIDTH / columns

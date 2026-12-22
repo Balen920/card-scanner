@@ -7,26 +7,21 @@ import kotlin.math.roundToInt
  * The parts of a card that say which one it is, straightened, enlarged and put together in one
  * picture, for another try at reading them: the top with the title, the middle where Lorcana has
  * its names, and the small print at the bottom.
- *
- * [pixels] is an upright picture in the format NV21, all in gray.
  */
-class CloseUp private constructor(val width: Int, val height: Int, val pixels: ByteArray, private val scale: Float, private val strips: List<Strip>) {
+class CloseUp private constructor(
+    width: Int, height: Int, pixels: ByteArray, private val scale: Float, private val strips: List<Strip>,
+) : Page(width, height, pixels) {
 
     /** A part of the card, from so many millimeters down, and in which rows of the picture it is. */
     private class Strip(val from: Float, val rows: IntRange)
 
-    val picture: Picture get() = Picture.of(pixels, width, height, rotation = 0)
-
-    /**
-     * A line of text that was found in this picture, with its place on the card. Null for one that
-     * runs across the seam between two parts.
-     */
-    fun line(text: String, left: Float, top: Float, right: Float, bottom: Float, mark: Boolean?): OcrLine? {
-        val strip = strips.firstOrNull { (top + bottom) / 2 in it.rows.first.toFloat()..it.rows.last.toFloat() } ?: return null
-        if (top < strip.rows.first - scale || bottom > strip.rows.last + scale) return null
+    /** Null for a line that runs across the seam between two parts. */
+    override fun line(text: String, box: Box, mark: Boolean?): OcrLine? {
+        val strip = strips.firstOrNull { box.middle in it.rows.first.toFloat()..it.rows.last.toFloat() } ?: return null
+        if (box.top < strip.rows.first - scale || box.bottom > strip.rows.last + scale) return null
         fun across(x: Float) = (x / scale - MARGIN) / CardFrame.WIDTH
         fun down(y: Float) = (strip.from + (y - strip.rows.first) / scale) / CardFrame.HEIGHT
-        return OcrLine(text, across(left), down(top), across(right), down(bottom), mark)
+        return OcrLine(text, across(box.left), down(box.top), across(box.right), down(box.bottom), mark)
     }
 
     companion object {
@@ -48,8 +43,8 @@ class CloseUp private constructor(val width: Int, val height: Int, val pixels: B
                 Strip(from, row until row + ((to - from) * scale).roundToInt()).also { row = it.rows.last + 1 + (SEAM * scale).toInt() }
             }
             val height = (strips.last().rows.last + 2) / 2 * 2
-            val pixels = ByteArray(width * height * 3 / 2)
-            pixels.fill(GRAY)
+            val pixels = blank(width, height)
+            pixels.fill(GRAY, toIndex = width * height) // the seams
             for (strip in strips) for (y in strip.rows) {
                 val down = (strip.from + (y - strip.rows.first + 0.5f) / scale).let { if (upsideDown) CardFrame.HEIGHT - it else it }
                 for (x in 0 until width) {

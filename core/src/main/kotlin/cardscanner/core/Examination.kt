@@ -29,14 +29,21 @@ class Examination(private val card: Identification, private val switches: Switch
     private fun canBeFoil() = switches.foil == null && match?.let { Finishes.isOpen(it.printing.prices, Look(card.mark)) } == true
 
     /**
-     * Takes in another picture. [frame] is where the card lies in it, or null if that can't be made
-     * out. [read] reads the text in it in one way or another, and [worn] judges its edges.
+     * Takes in another picture. The card should be inside [outline], and [frame] is where it really
+     * lies, or null if that can't be made out. [read] recognizes text, and [worn] judges the edges.
      */
-    fun add(picture: Picture, frame: CardFrame?, read: (Attempt.Kind) -> List<OcrLine>, worn: () -> Wear?) {
+    fun add(picture: Picture, outline: Box, frame: CardFrame?, read: (Page) -> List<OcrLine>, worn: () -> Wear?) {
         val number = pictures++
+        val place = frame ?: CardFrame.of(outline)
         while (number == 0 || !card.isSure) {
             val attempt = card.next(pictures) ?: break
-            card.read(if (attempt.picture == number) read(attempt.kind) else emptyList())
+            card.read(
+                when {
+                    attempt.picture != number -> emptyList() // that one is gone already
+                    attempt.kind == Attempt.Kind.WHOLE -> read(Excerpt.of(picture, place))
+                    else -> read(CloseUp.of(picture, place, upsideDown = attempt.kind == Attempt.Kind.UPSIDE_DOWN))
+                },
+            )
         }
         if (switches.condition == null) wear += frame?.let { worn() }
         if (frame == null || !canBeFoil()) return

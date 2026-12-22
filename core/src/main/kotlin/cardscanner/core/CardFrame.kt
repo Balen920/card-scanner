@@ -52,6 +52,21 @@ class CardFrame(private val corners: FloatArray) {
         return (d * u + e * v + f) / (g * u + h * v + 1)
     }
 
+    /** The way back: how far across the card a pixel is. */
+    fun across(x: Float, y: Float): Float = WIDTH * solve(b - h * x, e - h * y, a - g * x, d - g * y, x - c, y - f)
+
+    /** How far down the card a pixel is. */
+    fun down(x: Float, y: Float): Float = HEIGHT * solve(a - g * x, d - g * y, b - h * x, e - h * y, x - c, y - f)
+
+    /** The second of two unknowns, by eliminating the first: p0 s + q0 t = r0 and p1 s + q1 t = r1. */
+    private fun solve(p0: Float, p1: Float, q0: Float, q1: Float, r0: Float, r1: Float): Float = (p0 * r1 - p1 * r0) / (p0 * q1 - p1 * q0)
+
+    /** The upright part of the picture that just holds the card. */
+    val bounds: Box
+        get() = Box(
+            minOf(corners[0], corners[6]), minOf(corners[1], corners[3]), maxOf(corners[2], corners[4]), maxOf(corners[5], corners[7]),
+        )
+
     /**
      * How blurred the picture is, in pixels: the edge of a card is a clean step, so whatever makes it
      * wider is blur.

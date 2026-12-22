@@ -35,6 +35,13 @@ class CardFrameTest {
             assertEquals(floatArrayOf(10f, 130f, 140f, 6f)[i], slanted.x(corner.first, corner.second), 0.01f)
             assertEquals(floatArrayOf(20f, 24f, 196f, 190f)[i], slanted.y(corner.first, corner.second), 0.01f)
         }
+        for ((across, down) in everyCorner + (20f to 70f)) {
+            val x = slanted.x(across, down)
+            val y = slanted.y(across, down)
+            assertEquals("and back", across, slanted.across(x, y), 0.01f)
+            assertEquals("and back", down, slanted.down(x, y), 0.01f)
+        }
+        with(slanted.bounds) { assertEquals(listOf(6f, 20f, 140f, 196f), listOf(left, top, right, bottom)) }
     }
 
     @Test

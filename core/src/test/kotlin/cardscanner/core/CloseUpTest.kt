@@ -21,7 +21,7 @@ class CloseUpTest {
         val found = closeUp.ink(closeUp.height / 25..closeUp.height / 5, closeUp.width / 12..closeUp.width * 11 / 12)
         assertNotNull("$what: no title", found)
         val (left, top, right, bottom) = found!!
-        val line = closeUp.line("title", left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), null)!!
+        val line = closeUp.line("title", Box(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()), null)!!
         assertEquals("$what: left", 8f / 63, line.left, 0.01f)
         assertEquals("$what: right", 34f / 63, line.right, 0.01f)
         assertEquals("$what: top", 6f / 88, line.top, 0.01f)
@@ -60,13 +60,13 @@ class CloseUpTest {
         val columns = (46f / 63 * closeUp.width).toInt()..(54f / 63 * closeUp.width).toInt()
         val bars = (0 until closeUp.height).filter { y -> columns.count { (closeUp.pixels[y * closeUp.width + it].toInt() and 0xFF) < 90 } > columns.count() * 0.8 }
         val middles = bars.fold(ArrayList<ArrayList<Int>>()) { runs, y -> runs.apply { if (isEmpty() || last().last() < y - 1) add(arrayListOf(y)) else last().add(y) } }
-            .map { run -> closeUp.line("bar", columns.first.toFloat(), run.first().toFloat(), columns.last.toFloat(), run.last().toFloat(), null)!!.middle * 88 }
+            .map { run -> closeUp.line("bar", Box(columns.first.toFloat(), run.first().toFloat(), columns.last.toFloat(), run.last().toFloat()), null)!!.middle * 88 }
         for (y in listOf(4.5f, 50f, 83.5f)) assertTrue("$y mm in $middles", middles.any { it in y - 0.3f..y + 0.3f })
     }
 
     @Test
     fun `text that runs over the seam between two parts is ignored`() {
         val closeUp = card.photograph().let { CloseUp.of(it.picture, frame(it)) }
-        assertNull(closeUp.line("nonsense", 10f, closeUp.height * 0.2f, 300f, closeUp.height * 0.6f, null))
+        assertNull(closeUp.line("nonsense", Box(10f, closeUp.height * 0.2f, 300f, closeUp.height * 0.6f), null))
     }
 }

@@ -38,15 +38,16 @@ class ExaminationTest {
         return card.photograph(scale = 8f, dx = 1f, blur = 0.6f, seed = seed)
     }
 
-    private fun Examination.add(photo: TestCard.Photo, text: List<OcrLine>, wear: Wear? = near, frame: CardFrame? = CardFrame.of(photo.outline)): List<Attempt.Kind> {
-        val tried = ArrayList<Attempt.Kind>()
-        add(photo.picture, frame, { tried += it; text }, { wear })
-        return tried
+    /** Adds a picture in which text recognition always finds [text], and says what it was given to read. */
+    private fun Examination.add(photo: TestCard.Photo, text: List<OcrLine>, wear: Wear? = near, frame: CardFrame? = CardFrame.of(photo.outline)): List<String> {
+        val pages = ArrayList<String>()
+        add(photo.picture, photo.outline, frame, { pages += if (it is CloseUp) "close-up" else "whole"; text }, { wear })
+        return pages
     }
 
     @Test fun `one good picture is enough`() {
         val card = start()
-        assertEquals(listOf(Attempt.Kind.WHOLE), card.add(photograph(), CardText.magic2024("Zimone, All-Questioning", "0241", "DSK")))
+        assertEquals(listOf("whole"), card.add(photograph(), CardText.magic2024("Zimone, All-Questioning", "0241", "DSK")))
         assertEquals(14, card.match?.printing?.id)
         assertEquals(Condition.NM, card.look.wear?.condition)
         assertFalse(card.wantsMore)
@@ -55,10 +56,10 @@ class ExaminationTest {
 
     @Test fun `a doubtful card wants another picture, which then settles it`() {
         val card = start()
-        assertTrue(Attempt.Kind.CLOSE_UP in card.add(photograph(), boltNoNumber))
+        assertTrue("close-up" in card.add(photograph(), boltNoNumber))
         assertFalse(card.match!!.certain)
         assertTrue(card.wantsMore)
-        assertEquals(listOf(Attempt.Kind.WHOLE), card.add(photograph(seed = 2), bolt))
+        assertEquals(listOf("whole"), card.add(photograph(seed = 2), bolt))
         assertEquals(4, card.match?.printing?.id)
         assertTrue(card.match!!.certain)
         assertFalse(card.wantsMore)
@@ -67,7 +68,7 @@ class ExaminationTest {
     @Test fun `once it is known, other pictures aren't read anymore`() {
         val card = start()
         card.add(photograph(), pikachu)
-        assertEquals(emptyList<Attempt.Kind>(), card.add(photograph(seed = 2), copter))
+        assertEquals(emptyList<String>(), card.add(photograph(seed = 2), copter))
         assertEquals(105, card.match?.printing?.id)
     }
 
