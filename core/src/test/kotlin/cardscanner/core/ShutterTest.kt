@@ -206,6 +206,18 @@ class ShutterTest {
 
     // --- More pictures of the same card --------------------------------------------------------------------------
 
+    @Test fun `a card that was recognized without its edges doesn't count again`() {
+        val stage = stage { play(600) { View(1, edges = false) } }
+        assertEquals(listOf(Take.Kind.SILENT), stage.kinds())
+        stage.shutter.recognized(stage.takes.single().card)
+        stage.rest(1, 1500)
+        assertEquals("now its edges can be seen", 0, stage.new)
+        assertEquals("it lies there like any other", stage.takes[0].card, stage.shutter.restingCard(300))
+        stage.swap(1, 2)
+        stage.rest(2)
+        assertEquals(1, stage.new)
+    }
+
     @Test fun `takes more pictures of a card while they are wanted and it is there`() {
         val stage = stage { rest(1, 500); shutter.wantMore(takes[0].card); rest(1, 3000) }
         assertEquals(Take.Kind.NEW, stage.kinds()[0])

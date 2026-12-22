@@ -61,15 +61,19 @@ class Intake(private val store: InventoryStore) {
 
     private var alert: Alert? = null
 
+    /** The card that was last found to be worth pulling out. */
+    var valuable: CardLine? = null
+        private set
+
     /** How many cards are still being read. */
     val reading: Int get() = waiting.values.count { it.kind == Take.Kind.NEW }
 
     /** How many cards of this batch have been put down so far. */
     val count: Int get() = store.nextPlace() - 1 + reading
 
-    /** A picture of another card was taken. */
+    /** A picture of another card was taken, or of one that nobody could make out before. */
     fun take(card: Long, kind: Take.Kind, switches: Switches, time: Long) {
-        waiting[card] = Card(card, kind, switches, time)
+        if (pile.none { it.number == card }) waiting[card] = Card(card, kind, switches, time)
     }
 
     /** Something was found out about a card. This may happen several times, each time with everything known by then. */
@@ -82,7 +86,7 @@ class Intake(private val store: InventoryStore) {
             if (new.kind == Take.Kind.NEW && !digging && finding.photo != null) putAside(new, finding.photo, finding.look)
             return News.NOTHING
         }
-        if (digging || (new.kind == Take.Kind.SILENT && !match.certain && match.nameScore < CLEAR_NAME)) return News.NOTHING
+        if (digging || (new.kind == Take.Kind.SILENT && !match.isClear)) return News.NOTHING
         if (new.kind == Take.Kind.AFTER_BREAK) {
             val top = pile.lastOrNull()
             if (top != null && top.name == match.printing.name) return News.NOTHING
@@ -152,8 +156,9 @@ class Intake(private val store: InventoryStore) {
     }
 
     private fun isValuable(card: Card, time: Long): Boolean {
-        val cents = card.line?.cents ?: return false
-        if (cents < alertCents) return false
+        val line = card.line ?: return false
+        if ((line.cents ?: 0) < alertCents) return false
+        valuable = line
         alert = Alert(card.name!!, pile.getOrNull(pile.indexOf(card) - 1)?.name, time)
         return true
     }
@@ -216,6 +221,14 @@ class Intake(private val store: InventoryStore) {
         store.remove(card)
     }
 
+    fun putBack(line: CardLine) {
+        store.putBack(line)
+    }
+
+    fun putBack(card: Unknown) {
+        store.add(card)
+    }
+
     fun save() {
         store.saveBatch()
         letGo()
@@ -235,9 +248,6 @@ class Intake(private val store: InventoryStore) {
 
     private companion object {
         const val BY_HAND = -1L
-
-        /** A name this well read can't come from anything but a card. */
-        const val CLEAR_NAME = 0.9f
 
         /** So many cards may still be corrected. */
         const val REMEMBERED = 20

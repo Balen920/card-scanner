@@ -1,7 +1,7 @@
 package cardscanner.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +13,7 @@ class BlinkerTest {
     /** Plays pictures at 30 a second and counts those that are taken in other light. */
     private fun play(ms: Int, resting: Long?): Int = (0 until ms / 33).count {
         val card = blinker.onPicture(time, resting)
-        if (blinker.on) litFor += 33
+        if (blinker.card != null) litFor += 33
         time += 33
         card != null
     }
@@ -21,9 +21,9 @@ class BlinkerTest {
     @Test fun `blinks for a card that was asked about, once it is left lying`() {
         blinker.ask(3)
         assertEquals(0, play(500, null))
-        assertFalse(blinker.on)
+        assertNull(blinker.card)
         assertTrue(play(1000, 3) in 3..6)
-        assertFalse(blinker.on)
+        assertNull(blinker.card)
         assertTrue("on for $litFor ms", litFor in 300..650)
     }
 
@@ -33,15 +33,15 @@ class BlinkerTest {
         blinker.enough(3)
         time += 33
         assertEquals(null, blinker.onPicture(time, 3))
-        assertFalse(blinker.on)
+        assertNull(blinker.card)
     }
 
     @Test fun `stops when somebody reaches for the next card`() {
         blinker.ask(3)
         play(200, 3)
-        assertTrue(blinker.on)
+        assertEquals(3L, blinker.card)
         play(33, null)
-        assertFalse(blinker.on)
+        assertNull(blinker.card)
         assertEquals("and doesn't start again", 0, play(1000, 3))
     }
 

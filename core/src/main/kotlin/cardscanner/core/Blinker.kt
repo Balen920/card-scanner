@@ -7,8 +7,8 @@ package cardscanner.core
  * Not safe for use from several threads, except where noted.
  */
 class Blinker {
-    /** Whether the light should be switched over now. */
-    var on = false
+    /** The card for which the light should be switched over now, or null. */
+    var card: Long? = null
         private set
 
     @Volatile private var asked = 0L
@@ -33,19 +33,19 @@ class Blinker {
      * Returns the card when this picture should show it in other light.
      */
     fun onPicture(time: Long, resting: Long?): Long? {
-        if (!on) {
+        if (card == null) {
             if (resting == null || resting != asked || resting <= last || resting == known) return null
-            on = true
+            card = resting
             last = resting
             since = time
             seenAt = time
             seen = 0
         } else if (resting != last || known == last || seen == MOST || time - since !in 0..LONGEST) {
-            on = false
+            card = null
         } else if (time - seenAt >= EVERY) {
             seenAt = time
             seen++
-            return last
+            return card
         }
         return null
     }

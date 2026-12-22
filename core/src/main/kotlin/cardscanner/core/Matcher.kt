@@ -13,7 +13,10 @@ class CardMatch(
     val sightings: Int,
     /** Name, number and set all fit together in at least one picture. */
     val proven: Boolean = false,
-)
+) {
+    /** Whether what was read can only come from a card, even if it isn't sure which printing. */
+    val isClear: Boolean get() = certain || nameScore >= 0.9f
+}
 
 /**
  * Decides which card a few pictures in a row show.

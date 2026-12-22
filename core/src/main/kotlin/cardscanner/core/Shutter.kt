@@ -101,10 +101,19 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
     /** What comes next may be a card that was already taken, from before the break. */
     private var maybeSame = false
     @Volatile private var wanted = 0L
+    @Volatile private var known = 0L
 
     /** Asks for more pictures of a [card], as long as it is still there. May be called from any thread. */
     fun wantMore(card: Long) {
         wanted = card
+    }
+
+    /**
+     * A card that was taken silently turned out to be one, so it counts even if its edges never show.
+     * May be called from any thread.
+     */
+    fun recognized(card: Long) {
+        known = card
     }
 
     /** The card that is lying there and was counted, if it has been still for [atLeast] milliseconds since. */
@@ -135,7 +144,10 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
         val still = before != null && grid.changeFrom(before.grid, 1) < tuning.stillShare
         stillSince = if (still) stillSince ?: time else null
 
-        held?.let { card -> if (isStillThere(card, grid, time, elapsed)) return if (still) again(card, grid, time, edges) else null }
+        held?.let { card ->
+            if (card.card == known) card.counted = true
+            if (isStillThere(card, grid, time, elapsed)) return if (still) again(card, grid, time, edges) else null
+        }
         return if (still) first(grid, time, edges) else null
     }
 

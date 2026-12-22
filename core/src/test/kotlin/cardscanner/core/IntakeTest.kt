@@ -98,9 +98,26 @@ class IntakeTest {
         assertEquals("nobody has to wait for something that may not be a card", 0, intake.reading)
     }
 
+    @Test fun `a card whose edges show up later is still one card`() {
+        val card = take(Take.Kind.SILENT)
+        assertEquals(News.ADDED, find(card, copter))
+        intake.take(card, Take.Kind.NEW, Switches(), time)
+        assertEquals("it isn't being read again", 0, intake.reading)
+        find(card, copter)
+        assertEquals(listOf(copter to 1), batch())
+
+        val other = take(Take.Kind.SILENT)
+        find(other, null)
+        intake.take(other, Take.Kind.NEW, Switches(), time)
+        assertEquals(1, intake.reading)
+        find(other, bolt)
+        assertEquals(listOf(copter to 1, bolt to 1), batch())
+    }
+
     @Test fun `a card worth pulling out gets its own sound, once`() {
         val card = take()
         assertEquals(News.VALUABLE, find(card, slickshot))
+        assertEquals(line().rowId, intake.valuable?.rowId)
         assertEquals(News.NOTHING, find(card, slickshot))
         assertEquals(News.VALUABLE, scan(slickshot))
     }
@@ -219,6 +236,17 @@ class IntakeTest {
         assertEquals(listOf(copter to 1), batch())
         intake.undo()
         assertEquals(0, store.batch().size)
+    }
+
+    @Test fun `what was removed can be put back`() {
+        scan(copter); scan(null)
+        val line = line()
+        val card = store.unknowns().single()
+        intake.remove(line); intake.remove(card)
+        assertEquals(0, store.batch().size + store.unknowns().size)
+        intake.putBack(line); intake.putBack(card)
+        assertEquals(listOf(copter to 1), batch())
+        assertEquals(listOf(2, "2.jpg"), store.unknowns().single().let { listOf(it.place, it.photo) })
     }
 
     @Test fun `a batch that is thrown away stays gone`() {
