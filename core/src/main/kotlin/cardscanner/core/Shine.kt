@@ -1,6 +1,7 @@
 package cardscanner.core
 
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 /**
@@ -72,11 +73,13 @@ class Shine internal constructor(
     val picture: Float,
     /** Where most cards have their text. */
     val text: Float,
+    /** How differently the light was spread over the card. Exposure doesn't matter. */
+    val light: Float,
 ) {
     /** Whether this is far enough from the line between ordinary cards and foil not to need a second look. */
     val isClear: Boolean get() = listOf(whole, picture, text).filterNot { it.isNaN() }.max().let { it < 0.075f || it > 0.13f }
 
-    override fun toString() = "Shine(whole %.3f, picture %.3f, text %.3f)".format(whole, picture, text)
+    override fun toString() = "Shine(whole %.3f, picture %.3f, text %.3f, light %.3f)".format(whole, picture, text, light)
 
     companion object {
         /** An ordinary card shines less than this. */
@@ -85,10 +88,13 @@ class Shine internal constructor(
         /** Only foil shines more than this. */
         const val FOIL = 0.1f
 
+        /** With less than this, the same light fell on the card both times, and even foil looks the same. */
+        const val OTHER_LIGHT = 0.08f
+
         /** What several pictures show on average. */
         fun middle(shines: List<Shine>): Shine {
             fun middle(part: (Shine) -> Float) = shines.map(part).filterNot { it.isNaN() }.sorted().let { if (it.isEmpty()) Float.NaN else it[it.size / 2] }
-            return Shine(middle { it.whole }, middle { it.picture }, middle { it.text })
+            return Shine(middle { it.whole }, middle { it.picture }, middle { it.text }, middle { it.light })
         }
 
         /** Null when they don't show the same card, or not well enough. */
@@ -146,8 +152,10 @@ class Shine internal constructor(
                 if (minOf(average(one), average(other)) < DARKEST) return null
                 val windows = List((DOWN - WINDOW) / STEP + 1) { row -> List((ACROSS - WINDOW) / STEP + 1) { column -> window(column * STEP, row * STEP) } }
                 val whole = score(windows.flatten())
+                if (whole.isNaN()) return null
                 fun inside(rows: IntRange) = score(windows.slice(rows).flatMap { it.slice(INSIDE) })
-                return if (whole.isNaN()) null else Shine(whole, inside(PICTURE), inside(TEXT))
+                val brighter = windows.flatten().filterNotNull().map { it[3] }.sorted()
+                return Shine(whole, inside(PICTURE), inside(TEXT), light = brighter[(brighter.size - 1) * 9 / 10] - brighter[(brighter.size - 1) / 10])
             }
 
             private fun score(windows: List<FloatArray?>): Float {
@@ -157,7 +165,10 @@ class Shine internal constructor(
                 return (0 until 3).sumOf { channel -> known.map { it[channel] }.sorted()[(known.size - 1) * 3 / 4].toDouble() }.toFloat()
             }
 
-            /** How much of each channel the two pictures don't have in common in one window, compared with its brightness. */
+            /**
+             * How much of each channel the two pictures don't have in common in one window, compared with
+             * its brightness. Then how much brighter one of them is there, as a logarithm.
+             */
             private fun window(left: Int, top: Int): FloatArray? {
                 val here = (0 until WINDOW * WINDOW).filter { !dazzled[(top + it / WINDOW) * ACROSS + left + it % WINDOW] }
                 if (here.size < WINDOW * WINDOW * 0.6f) return null
@@ -194,7 +205,8 @@ class Shine internal constructor(
                 val right = Array(6) { r -> sums[r].copyOfRange(6, 12) }
                 val gradual = solve(sums, 6) ?: return null
                 fun rest(a: Int, b: Int) = (alike[a][b] - (0 until 6).sumOf { gradual[b][it] * right[it][a] }) / here.size
-                return FloatArray(3) { channel ->
+                return FloatArray(4) { channel ->
+                    if (channel == 3) return@FloatArray ln(scaleOne / scaleOther).toFloat()
                     val a = rest(channel, channel)
                     val b = rest(channel + 3, channel + 3)
                     val both = rest(channel, channel + 3)

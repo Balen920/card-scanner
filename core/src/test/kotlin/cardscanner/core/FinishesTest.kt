@@ -58,7 +58,7 @@ class FinishesTest {
     private fun guess(look: Look, vararg finishes: String) =
         Finishes.guess(prices(*finishes), look)!!.let { (if (it.guessed) "looks " else "") + it.price.finish }
 
-    private fun shine(picture: Float, text: Float, whole: Float = maxOf(picture, text)) = Look(shine = Shine(whole, picture, text))
+    private fun shine(picture: Float, text: Float, whole: Float = maxOf(picture, text)) = Look(shine = Shine(whole, picture, text, light = 0.2f))
 
     @Test fun `with only one finish there is nothing to guess`() {
         assertEquals("Foil", guess(Look(), "Foil"))
@@ -68,7 +68,7 @@ class FinishesTest {
     @Test fun `the printed mark tells foil Magic cards for certain`() {
         assertEquals("Foil", guess(Look(mark = true), "Normal", "Foil"))
         assertEquals("Normal", guess(Look(mark = false), "Normal", "Foil"))
-        assertEquals("Normal", guess(Look(mark = false, shine = Shine(0.2f, 0.2f, 0.2f)), "Normal", "Foil"))
+        assertEquals("Normal", guess(Look(mark = false, shine = Shine(0.2f, 0.2f, 0.2f, 0.2f)), "Normal", "Foil"))
     }
 
     @Test fun `without a mark the shine decides`() {

@@ -40,6 +40,8 @@ class ShutterTuning(
     val breakAfter: Long = 1_000,
     /** The picture needs this long to look as usual again after the light has changed. */
     val calmAfter: Long = 100,
+    /** Only movement that takes longer than this is more than the light coming on. */
+    val restless: Long = 120,
 )
 
 /**
@@ -59,7 +61,12 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
         set(value) {
             if (field && !value) calmAt = last + tuning.calmAfter
             field = value
+            lit = null
+            restless = 0
         }
+
+    /** Cleared while there is no room for another picture. A card that lies there then has to wait. */
+    var ready = true
 
     /** The card whose picture was taken last and that is still lying there. */
     private class Held(val card: Long, var reference: LumaGrid, var takenAt: Long) {
@@ -84,6 +91,10 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
     private var held: Held? = null
     private var cards = 0L
 
+    /** The last picture in other light, and for how long everything has been moving since. */
+    private var lit: LumaGrid? = null
+    private var restless = 0L
+
     /** How blurred the last cards were. In bad light, or in an unsteady hand, it doesn't get any better. */
     private val lately = ArrayDeque<Float>()
 
@@ -97,8 +108,9 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
     }
 
     /** The card that is lying there and was counted, if it has been still for [atLeast] milliseconds since. */
-    fun restingCard(atLeast: Long): Long? =
-        held?.takeIf { it.counted && it.coveredFor == 0L && last - it.takenAt >= atLeast && (stillSince ?: last) <= last - atLeast }?.card
+    fun restingCard(atLeast: Long): Long? = held?.takeIf {
+        it.counted && it.coveredFor == 0L && last - it.takenAt >= atLeast && (stillSince ?: last) <= last - atLeast && restless < tuning.restless
+    }?.card
 
     /**
      * Call this for every camera picture. [edges] looks for the edges of a card in it and says how
@@ -109,7 +121,12 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
         if (last != 0L && time - last !in 0..tuning.breakAfter) takeBreak(time)
         val elapsed = if (last == 0L) 0 else (time - last).coerceIn(0, 100)
         last = time
-        if (otherLight || time < calmAt) return null
+        if (otherLight) {
+            // Which card it is can't be told in this light, but a hand that reaches for it can be seen.
+            restless = if (lit?.let { grid.changeFrom(it, 1) >= tuning.stillShare } == true) restless + elapsed else 0
+            lit = grid
+        }
+        if (otherLight || time < calmAt || !ready) return null
 
         val before = pictures.lastOrNull { it.time <= time - tuning.stillFor }
         pictures += Seen(grid, time)

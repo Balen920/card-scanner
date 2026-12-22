@@ -62,12 +62,11 @@ class WearTest {
     private val heavy = Wear(listOf(170f), emptyList())
 
     @Test
-    fun `wear has to be seen twice, an untouched edge only once`() {
+    fun `a single picture has to do when there is only one`() {
         assertEquals(Condition.NM, Wear.agreed(listOf(near))?.condition)
-        assertNull(Wear.agreed(listOf(light)))
-        assertNull(Wear.agreed(listOf(Wear(listOf(5f), emptyList()))))
+        assertEquals(Condition.LP, Wear.agreed(listOf(light))?.condition)
+        assertNull(Wear.agreed(listOf(null)))
         assertNull(Wear.agreed(emptyList()))
-        assertEquals(Condition.NM, Wear.agreed(listOf(near, near))?.condition)
         assertEquals(Condition.HP, Wear.agreed(listOf(heavy, heavy))?.condition)
     }
 

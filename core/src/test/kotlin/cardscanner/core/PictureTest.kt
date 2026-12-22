@@ -2,6 +2,7 @@ package cardscanner.core
 
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PictureTest {
@@ -75,5 +76,19 @@ class PictureTest {
         val turned = Picture.of(pixels, 4, 2, 90)
         assertEquals(listOf(2, 4), listOf(turned.width, turned.height))
         assertEquals("the first column, from the bottom up, comes first", 40f, turned.light(0f, 0f), 0f)
+    }
+
+    @Test
+    fun `straightens a card into a photo with real colors`() {
+        val card = TestCard(TestCard.YELLOW, TestCard.DARK_MAT)
+        card.scene.paint(Tone(76f, 84f, 255f), box(10f, 70f, 20f, 80f)) // pure red
+        val photo = card.photograph(dx = 2f, turn = 3f, noise = 0f)
+        val frame = CardFrame(photo.corners.flatMap { listOf(it.first, it.second) }.toFloatArray())
+        val pixels = photo.picture.straightened(frame, 252, 352) // four pixels a millimeter
+        assertEquals(252 * 352, pixels.size)
+        fun at(x: Float, y: Float) = pixels[(y * 4).toInt() * 252 + (x * 4).toInt()].let { listOf(it ushr 24, it shr 16 and 255, it shr 8 and 255, it and 255) }
+        fun assertNear(expected: List<Int>, actual: List<Int>) = assertTrue("$expected but was $actual", expected.zip(actual).all { (a, b) -> kotlin.math.abs(a - b) <= 8 })
+        assertNear(listOf(255, 254, 0, 0), at(15f, 75f))
+        assertNear(listOf(255, 221, 202, 43), at(1.5f, 44f)) // the yellow border
     }
 }

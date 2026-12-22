@@ -215,6 +215,24 @@ class ShutterTest {
         assertTrue(gone.takes.none { it.kind == Take.Kind.MORE })
     }
 
+    @Test fun `knows when a card is left lying`() {
+        val stage = stage { rest(1, 200) }
+        assertEquals("too early", null, stage.shutter.restingCard(250))
+        stage.rest(1, 300)
+        assertEquals(stage.takes.single().card, stage.shutter.restingCard(250))
+        stage.swap(1, 2, 200)
+        assertEquals("somebody is at it", null, stage.shutter.restingCard(250))
+        assertEquals("that may not even be a card", null, stage { play(1500) { View(1, edges = false) } }.shutter.restingCard(250))
+    }
+
+    @Test fun `takes nothing while there is no room for pictures, and catches up afterwards`() {
+        val stage = stage { shutter.ready = false; rest(1, 600) }
+        assertEquals(0, stage.takes.size)
+        stage.shutter.ready = true
+        stage.rest(1, 200)
+        assertEquals(1, stage.new)
+    }
+
     // --- Breaks --------------------------------------------------------------------------------------------------
 
     @Test fun `after a break, a card in the same place is still the same`() {
@@ -248,5 +266,15 @@ class ShutterTest {
         }
         assertEquals(listOf(Take.Kind.NEW, Take.Kind.NEW), stage.kinds())
         assertFalse(stage.takes[0].card == stage.takes[1].card)
+    }
+
+    @Test fun `notices in the blinking light, too, when somebody reaches for the next card`() {
+        val stage = stage { rest(1, 600) }
+        stage.shutter.otherLight = true
+        stage.play(99) { View(1, light = 0.5 + it) } // the light comes on
+        stage.play(200) { View(1, light = 1.5, glare = true) }
+        assertEquals(stage.takes.single().card, stage.shutter.restingCard(300))
+        stage.play(200) { View(1, dx = it * 20, light = 1.5, hand = it) }
+        assertEquals(null, stage.shutter.restingCard(300))
     }
 }

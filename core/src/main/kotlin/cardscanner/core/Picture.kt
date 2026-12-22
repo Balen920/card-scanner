@@ -44,6 +44,20 @@ class Picture(
 
     fun red(x: Float, y: Float): Float = between(red, (x - 0.5f) / 2, (y - 0.5f) / 2, width / 2, height / 2)
 
+    /** A photo of the card alone, straight, [columns] by [rows] pixels, each as 0xAARRGGBB. */
+    fun straightened(frame: CardFrame, columns: Int, rows: Int): IntArray = IntArray(columns * rows) { i ->
+        val across = (i % columns + 0.5f) * CardFrame.WIDTH / columns
+        val down = (i / columns + 0.5f) * CardFrame.HEIGHT / rows
+        val x = frame.x(across, down)
+        val y = frame.y(across, down)
+        val light = light(x, y)
+        val blue = blue(x, y) - 128
+        val red = red(x, y) - 128
+        fun part(value: Float) = (value + 0.5f).toInt().coerceIn(0, 255)
+        (0xFF shl 24) or (part(light + 1.402f * red) shl 16) or
+            (part(light - 0.344f * blue - 0.714f * red) shl 8) or part(light + 1.772f * blue)
+    }
+
     companion object {
         /** A picture in the format NV21: all brightness first, then both colors in turn. [width] and [height] are before turning it. */
         fun of(pixels: ByteArray, width: Int, height: Int, rotation: Int): Picture {

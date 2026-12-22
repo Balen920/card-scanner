@@ -82,6 +82,16 @@ class ShineTest {
     }
 
     @Test
+    fun `tells whether other light fell on the card at all`() {
+        val exposed = Shine.between(photograph(), photograph(dx = 1f, seed = 2) { tone, _, _ -> Tone(tone.light * 0.7f, 128 + (tone.blue - 128) * 0.7f, 128 + (tone.red - 128) * 0.7f) })!!
+        assertTrue("only a change of exposure: ${exposed.light}", exposed.light < Shine.OTHER_LIGHT / 2)
+        val lit = Shine.between(photograph(), photograph(dx = 1f, seed = 2) { tone, x, y ->
+            (0.75f + 0.5f / (1 + (hypot(x - 30, y - 40) / 40).let { it * it })).let { Tone(tone.light * it, 128 + (tone.blue - 128) * it, 128 + (tone.red - 128) * it) }
+        })!!
+        assertTrue("a light above the card: ${lit.light}", lit.light > 1.5f * Shine.OTHER_LIGHT)
+    }
+
+    @Test
     fun `finds the card again when it has moved`() {
         val before = photograph()
         for ((dx, dy) in listOf(4f to 0f, -4f to 3f, 0f to -5f)) {
@@ -102,11 +112,11 @@ class ShineTest {
 
     @Test
     fun `says when a result is clear`() {
-        assertTrue(Shine(0.05f, 0.06f, 0.04f).isClear)
-        assertTrue(Shine(0.05f, Float.NaN, 0.04f).isClear)
-        assertTrue(Shine(0.09f, 0.05f, 0.15f).isClear)
-        assertTrue(!Shine(0.08f, 0.09f, 0.05f).isClear)
-        assertTrue(!Shine(0.11f, 0.12f, 0.09f).isClear)
+        assertTrue(Shine(0.05f, 0.06f, 0.04f, 1f).isClear)
+        assertTrue(Shine(0.05f, Float.NaN, 0.04f, 1f).isClear)
+        assertTrue(Shine(0.09f, 0.05f, 0.15f, 1f).isClear)
+        assertTrue(!Shine(0.08f, 0.09f, 0.05f, 1f).isClear)
+        assertTrue(!Shine(0.11f, 0.12f, 0.09f, 1f).isClear)
     }
 
     @Test
