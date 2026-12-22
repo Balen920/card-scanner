@@ -13,7 +13,9 @@ design. The anti-goal stays: nothing here may make scanning slow or need a tap.
   still be fixed for a whole stack.
 - Both are guesses, and say so: "looks Foil", "looks Lightly Played". A tap corrects them.
   What the card itself proves (only sold one way, or a printed foil mark) is not a guess.
-- When a guess can't be made, the card is added as before: ordinary version, Near Mint.
+- When a guess can't be made, the card is added as before: ordinary version, Near Mint. That
+  includes the shine of cards that are fed quickly, because the light only blinks for a card that
+  is left lying.
 - If a card turns out to be a foil worth pulling out, it gets the usual sound and color.
 
 ## How foil is recognized
@@ -23,13 +25,14 @@ In this order, stopping at the first answer:
 1. **The card list.** Six in ten printings are only sold one way.
 2. **The printed mark.** Since the 2015 core set, Magic prints a star between set code and
    language on foils and a small dot on other cards. The star is more than twice as high.
-3. **The shine.** Two pictures of an ordinary card under different light differ by a factor
-   and an offset (more light, white gloss) that change only gradually across the card. Foil
-   reflects in patches and colors of its own. So: cut the card into small windows, explain
-   the second picture by the first in each of them, and look at what stays unexplained.
-   Different light comes from a hand moving the phone or, if needed, from **blinking the
-   phone's light once**. Only cards that exist both ways and have no printed mark need that:
-   Pokémon, Lorcana, and Magic before 2015. It can be switched off.
+3. **The shine.** On an ordinary card, other light changes all colors of a small area by the same
+   factor, and adds a white gloss that fades gradually. Foil reflects in patches and colors of
+   its own. So: line up two pictures of the card taken in different light, take out everything
+   gradual in windows of 3 cm, plot what is left of one against the other, and see how far the
+   points are from lying on a line. If the light was the same both times, that says nothing, so
+   it doesn't count. Different light comes from **blinking the phone's light once**, about a third
+   of a second, when a card is left lying. Only cards that exist both ways and have no printed
+   mark need that: Pokémon, Lorcana, and Magic before 2015. It can be switched off.
 
    Pokémon's "Reverse Holofoil" shines around the picture and in the text, "Holofoil" in
    the picture, so the two areas are judged separately.
@@ -54,7 +57,8 @@ Gaps of up to 5 mm don't end a stretch. Up to 3 points is Near Mint, 6 Lightly P
 12 Moderately Played, 24 Heavily Played.
 
 The app finds the card's four edges in the picture, works out its ideal outline, and
-measures all the way round how far the border's color has receded from it.
+measures all the way round how far the border's color has receded from it. One picture has to do
+when cards are fed quickly. If a card stays, wear has to show in a second one, too.
 
 What it can't judge, and doesn't pretend to: the back, scratches, creases and dirt; cards
 without a plain border; borders that don't stand out from the table. A clearly worn front is
@@ -66,3 +70,19 @@ card), and grading with a trained model (no public set of photos with trustworth
 ## Non-goals
 
 No price adjustment for condition, no grading-company scores, no check of the back.
+
+## How it was checked
+
+- **Printed mark:** 22 photos of real Magic cards, two of them foil, with the letters' boxes drawn
+  loosely and tightly in 5,280 ways: no wrong answer.
+- **Shine:** 61 pairs of photos of real cards. Ordinary cards measured at most 0.070, foils at least
+  0.111 when the light had changed; the limit is 0.1. There were only three different foil cards
+  among them, all Pokémon, and none was a reverse holo or a Lorcana cold foil.
+- **Condition:** about 140 photos of real cards and backs. Untouched fronts came out as Near Mint, or
+  couldn't be judged (artwork up to the edge, cards held in the hand). One card in a green sleeve was
+  taken for worn in one of two photos.
+
+## Known limits
+
+- The light hasn't blinked on a real card yet. Its limits are the likeliest thing to need adjusting.
+- Cards in sleeves can't be judged reliably, neither shine nor wear.

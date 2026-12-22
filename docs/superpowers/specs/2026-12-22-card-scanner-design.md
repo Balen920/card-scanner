@@ -37,8 +37,8 @@ a spreadsheet export.
 
 ## Non-goals
 
-No selling integrations, no automatic foil or condition detection, no price
-adjustment for condition, no non-English prices, no accounts or cloud sync, no
+No selling integrations, ~~no automatic foil or condition detection~~ (added the same
+day, see `2026-12-22-foil-and-condition-design.md`), no price adjustment for condition, no non-English prices, no accounts or cloud sync, no
 iPhone version, no Play Store listing. Tokens, art cards and sealed products are
 left out of the card list.
 
@@ -88,7 +88,8 @@ for an ordinary modern card, it has failed.
 - **Likeliest printing** when nothing settles it: the cheapest ordinary printing
   that fits what was read. Cheapest is usually the most common, and it avoids
   overstating value. It is flagged unless the card has only one ordinary printing.
-- **Swap detection.** A card counts as gone when more than a third of the picture
+- **Swap detection** (replaced by `2026-12-22-feeding-cards-design.md`, where a picture is
+  taken before the card is read). A card counts as gone when more than a third of the picture
   differs from it for 0.15 seconds, as when a hand reaches in or another card slides
   over it, or when the text says it is another card. Shaking the phone over one card,
   glare, or refocusing does not add it twice.
@@ -137,5 +138,4 @@ Screen layout and styling, exact thresholds in matching and swap detection
 
 - The camera, the screens and ML Kit haven't been tried on a phone yet. The thresholds in
   `ScanTuning` are the most likely thing to need adjusting.
-- A foil and a non-foil of the same card look the same to the scanner.
 - Japanese cards use other sets and numbers, which this card list doesn't contain.
