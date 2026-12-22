@@ -37,6 +37,10 @@ data class CardLine(
     /** The camera only guessed the finish, or the condition. */
     val finishGuessed: Boolean = false,
     val conditionGuessed: Boolean = false,
+    /** The file with the picture that was taken of the card, as long as it is unsure. */
+    val photo: String? = null,
+    /** Its number in the batch, counting from 1. For several copies, that of the last one. */
+    val place: Int = 0,
 ) {
     val totalCents: Long? get() = cents?.let { it.toLong() * qty }
 
@@ -51,9 +55,36 @@ data class CardLine(
         cardId = printing.id, game = printing.game, name = printing.name.display,
         setCode = printing.set.code, setName = printing.set.name, number = printing.number,
         rarity = printing.rarity, variant = printing.variant,
-        finish = price?.finish ?: "Normal", cents = price?.cents, unsure = false,
-    )
+        finish = price?.finish ?: "Normal", cents = price?.cents,
+    ).settled()
+
+    /** Somebody has confirmed the printing, so the picture isn't needed anymore. */
+    fun settled() = copy(unsure = false, photo = null)
+
+    companion object {
+        /** One copy of a card for the batch, near mint and in English. */
+        fun of(printing: Printing, price: FinishPrice?, time: Long) = CardLine(
+            0, false, printing.id, printing.game, printing.name.display, printing.set.code, printing.set.name,
+            printing.number, printing.rarity, printing.variant, price?.finish ?: "Normal", Condition.NM, LANGUAGES.first(),
+            1, price?.cents, unsure = false, time = time,
+        )
+    }
 }
+
+/** A card on the review pile: it wasn't recognized, so somebody has to look it up by its [photo]. */
+data class Unknown(
+    val rowId: Long,
+    /** The file with the picture that was taken of it. */
+    val photo: String,
+    /** Its number in the current batch, or 0 if it comes from an earlier one. */
+    val place: Int,
+    val condition: Condition,
+    val conditionGuessed: Boolean,
+    val language: String,
+    /** Whether the switch was set to foil when it was scanned. */
+    val foil: Boolean,
+    val time: Long,
+)
 
 enum class Sort(val title: String) { RECENT("Newest"), PRICE("Price"), NAME("Name"), SET("Set") }
 
@@ -98,51 +129,75 @@ class InventoryStore(private val db: Db) {
                 time INTEGER NOT NULL,
                 search TEXT NOT NULL,
                 finish_guessed INTEGER NOT NULL DEFAULT 0,
-                condition_guessed INTEGER NOT NULL DEFAULT 0
+                condition_guessed INTEGER NOT NULL DEFAULT 0,
+                photo TEXT,
+                place INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
         db.run("CREATE INDEX line_card ON line (card_id, finish, condition, language, saved)")
         db.run("CREATE INDEX line_saved ON line (saved, time)")
+        createReviewPile()
     }
 
     /** Brings a database of an earlier version up to date. */
     fun upgrade(from: Int) {
-        if (from < 2) for (column in listOf("finish_guessed", "condition_guessed")) {
-            db.run("ALTER TABLE line ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
+        if (from >= 2) return
+        for (column in listOf("finish_guessed INTEGER NOT NULL DEFAULT 0", "condition_guessed INTEGER NOT NULL DEFAULT 0", "photo TEXT", "place INTEGER NOT NULL DEFAULT 0")) {
+            db.run("ALTER TABLE line ADD COLUMN $column")
         }
+        createReviewPile()
+    }
+
+    private fun createReviewPile() {
+        db.run(
+            """
+            CREATE TABLE unknown (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                photo TEXT NOT NULL,
+                place INTEGER NOT NULL,
+                condition TEXT NOT NULL,
+                condition_guessed INTEGER NOT NULL,
+                language TEXT NOT NULL,
+                foil INTEGER NOT NULL,
+                time INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     // --- The batch -------------------------------------------------------------------------------
 
-    /** Adds one copy. The same card twice in a row becomes one line with two copies. */
-    fun addScan(
-        printing: Printing, price: FinishPrice?, condition: Condition, language: String, unsure: Boolean, time: Long,
-        finishGuessed: Boolean = false, conditionGuessed: Boolean = false,
-    ): CardLine = db.transaction {
-        val line = CardLine(
-            0, false, printing.id, printing.game, printing.name.display, printing.set.code, printing.set.name,
-            printing.number, printing.rarity, printing.variant, price?.finish ?: "Normal", condition, language,
-            1, price?.cents, unsure, time, finishGuessed, conditionGuessed,
-        )
+    /** Adds a card to the batch. The same card twice in a row becomes one line with two copies. */
+    fun add(line: CardLine): CardLine = db.transaction {
         val last = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
-        if (last != null && last.key() == line.key() && last.doubts() == line.doubts()) {
-            last.copy(qty = last.qty + 1, time = time).also(::write)
+        if (last != null && last.key() == line.key() && last.doubts() == line.doubts() && last.photo == null && line.photo == null) {
+            last.copy(qty = last.qty + line.qty, time = line.time, place = line.place).also(::write)
         } else {
             line.copy(rowId = insert(line))
         }
     }
+
+    /** The number of the next card in this batch, counting from 1. */
+    fun nextPlace(): Int = 1 + db.query(
+        "SELECT MAX(COALESCE((SELECT MAX(place) FROM line WHERE saved = 0), 0), COALESCE((SELECT MAX(place) FROM unknown), 0))",
+    ) { it.int(0) }.single()
 
     /** The current batch, newest first. */
     fun batch(): List<CardLine> = lines("WHERE saved = 0 ORDER BY id DESC")
 
     fun batchTotals(): Totals = totals("WHERE saved = 0")
 
-    /** Takes back the last copy scanned and returns the line it was on, or null when the batch is empty. */
-    fun undo(): CardLine? = db.transaction {
-        val last = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
-        if (last != null) if (last.qty > 1) write(last.copy(qty = last.qty - 1)) else remove(last)
-        last
+    /** Takes back the card that was scanned last, whether it was recognized or not. */
+    fun undo(): Unit = db.transaction {
+        val line = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
+        val card = unknowns().firstOrNull { it.place > 0 }
+        when {
+            card != null && card.place > (line?.place ?: 0) -> remove(card)
+            line == null -> Unit
+            line.qty > 1 -> write(line.copy(qty = line.qty - 1))
+            else -> remove(line)
+        }
     }
 
     /**
@@ -163,6 +218,8 @@ class InventoryStore(private val db: Db) {
 
     /** Moves the batch into the inventory, adding to what is already owned. */
     fun saveBatch(): Unit = db.transaction {
+        // A card that is still in doubt stays apart, with its picture.
+        db.run("UPDATE line SET saved = 1, place = 0 WHERE saved = 0 AND photo IS NOT NULL")
         db.run(
             """
             UPDATE line SET
@@ -178,20 +235,56 @@ class InventoryStore(private val db: Db) {
             """
             INSERT INTO line ($COLUMNS)
             SELECT 1, card_id, game, name, set_code, set_name, number, rarity, variant, finish, condition, language,
-                   SUM(qty), cents, MAX(unsure), MAX(time), search, MAX(finish_guessed), MAX(condition_guessed)
+                   SUM(qty), cents, MAX(unsure), MAX(time), search, MAX(finish_guessed), MAX(condition_guessed), NULL, 0
             FROM line
             WHERE saved = 0 AND NOT EXISTS (SELECT 1 FROM line b WHERE b.saved = 1 AND $SAME_CARD)
             GROUP BY card_id, finish, condition, language
             """.trimIndent(),
         )
-        db.run("DELETE FROM line WHERE saved = 0")
-        Unit
+        discardBatch()
     }
 
-    /** Forgets the batch; for finding out what a stack is worth without owning it. */
+    /** Forgets the batch; for finding out what a stack is worth without owning it. The review pile stays. */
     fun discardBatch() {
         db.run("DELETE FROM line WHERE saved = 0")
+        db.run("UPDATE unknown SET place = 0")
     }
+
+    // --- The review pile ---------------------------------------------------------------------------
+
+    /** Puts a card there that wasn't recognized. */
+    fun add(card: Unknown): Unknown = card.copy(
+        rowId = db.insert(
+            "INSERT INTO unknown (photo, place, condition, condition_guessed, language, foil, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            card.photo, card.place, card.condition.name, if (card.conditionGuessed) 1 else 0, card.language, if (card.foil) 1 else 0, card.time,
+        ),
+    )
+
+    /** The cards nobody has looked up yet, newest first. */
+    fun unknowns(): List<Unknown> =
+        db.query("SELECT id, photo, place, condition, condition_guessed, language, foil, time FROM unknown ORDER BY id DESC") { row ->
+            Unknown(
+                row.long(0), row.text(1), row.int(2), condition(row.text(3)), row.int(4) == 1, row.text(5), row.int(6) == 1, row.long(7),
+            )
+        }
+
+    /** Somebody has looked the card up: it joins the batch. */
+    fun settle(card: Unknown, printing: Printing): CardLine = db.transaction {
+        remove(card)
+        add(
+            CardLine.of(printing, Finishes.pick(printing.prices, card.foil), card.time).copy(
+                condition = card.condition, conditionGuessed = card.conditionGuessed, language = card.language, place = card.place,
+            ),
+        )
+    }
+
+    fun remove(card: Unknown) {
+        db.run("DELETE FROM unknown WHERE id = ?", card.rowId)
+    }
+
+    /** The files with pictures that are still needed. */
+    fun photos(): Set<String> =
+        db.query("SELECT photo FROM line WHERE photo IS NOT NULL UNION SELECT photo FROM unknown") { it.text(0) }.toSet()
 
     // --- The inventory -----------------------------------------------------------------------------
 
@@ -236,9 +329,9 @@ class InventoryStore(private val db: Db) {
      * line in the inventory, the two are merged.
      */
     fun update(line: CardLine): CardLine = db.transaction {
-        val twin = if (!line.saved) null else {
+        val twin = if (!line.saved || line.photo != null) null else {
             lines(
-                "WHERE saved = 1 AND id != ? AND card_id = ? AND finish = ? AND condition = ? AND language = ?",
+                "WHERE saved = 1 AND photo IS NULL AND id != ? AND card_id = ? AND finish = ? AND condition = ? AND language = ?",
                 line.rowId, line.cardId, line.finish, line.condition.name, line.language,
             ).firstOrNull()
         }
@@ -288,12 +381,15 @@ class InventoryStore(private val db: Db) {
                 rowId = row.long(0), saved = row.int(1) == 1, cardId = row.int(2),
                 game = Game.of(row.text(3)) ?: Game.MAGIC, name = row.text(4), setCode = row.text(5),
                 setName = row.text(6), number = row.text(7), rarity = row.text(8), variant = row.text(9),
-                finish = row.text(10), condition = Condition.entries.firstOrNull { it.name == row.text(11) } ?: Condition.NM,
+                finish = row.text(10), condition = condition(row.text(11)),
                 language = row.text(12), qty = row.int(13), cents = if (row.isNull(14)) null else row.int(14),
                 unsure = row.int(15) == 1, time = row.long(16), // 17 is only for searching
                 finishGuessed = row.int(18) == 1, conditionGuessed = row.int(19) == 1,
+                photo = if (row.isNull(20)) null else row.text(20), place = row.int(21),
             )
         }
+
+    private fun condition(name: String) = Condition.entries.firstOrNull { it.name == name } ?: Condition.NM
 
     private fun totals(where: String, vararg args: Any?): Totals = db.query(
         "SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * cents), 0), " +
@@ -316,16 +412,16 @@ class InventoryStore(private val db: Db) {
         line.rarity, line.variant, line.finish, line.condition.name, line.language, line.qty, line.cents,
         if (line.unsure) 1 else 0, line.time,
         Fold.normalize("${line.name} ${line.setName} ${line.setCode} ${line.number} ${line.variant}"),
-        if (line.finishGuessed) 1 else 0, if (line.conditionGuessed) 1 else 0,
+        if (line.finishGuessed) 1 else 0, if (line.conditionGuessed) 1 else 0, line.photo, line.place,
     )
 
     companion object {
         const val VERSION = 2
 
         private const val COLUMNS = "saved, card_id, game, name, set_code, set_name, number, rarity, variant, " +
-            "finish, condition, language, qty, cents, unsure, time, search, finish_guessed, condition_guessed"
+            "finish, condition, language, qty, cents, unsure, time, search, finish_guessed, condition_guessed, photo, place"
         private val PLACES = COLUMNS.split(", ").joinToString { "?" }
         private const val SAME_CARD = "b.card_id = line.card_id AND b.finish = line.finish " +
-            "AND b.condition = line.condition AND b.language = line.language"
+            "AND b.condition = line.condition AND b.language = line.language AND b.photo IS NULL AND line.photo IS NULL"
     }
 }

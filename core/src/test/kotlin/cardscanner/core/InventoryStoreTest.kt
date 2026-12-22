@@ -23,11 +23,21 @@ class InventoryStoreTest {
 
     private fun scan(
         id: Int, foil: Boolean = false, condition: Condition = Condition.NM, language: String = "English", unsure: Boolean = false,
-        finishGuessed: Boolean = false, conditionGuessed: Boolean = false,
+        finishGuessed: Boolean = false, conditionGuessed: Boolean = false, photo: String? = null,
     ): CardLine {
         val printing = catalog.printing(id)!!
-        return store.addScan(printing, Finishes.pick(printing.prices, foil), condition, language, unsure, clock++, finishGuessed, conditionGuessed)
+        return store.add(
+            CardLine.of(printing, Finishes.pick(printing.prices, foil), clock).copy(
+                condition = condition, language = language, unsure = unsure, finishGuessed = finishGuessed,
+                conditionGuessed = conditionGuessed, photo = photo, place = place++,
+            ),
+        ).also { clock++ }
     }
+
+    private var place = 1
+
+    private fun unknown(photo: String, condition: Condition = Condition.NM, foil: Boolean = false, language: String = "English") =
+        store.add(Unknown(0, photo, place++, condition, conditionGuessed = true, language, foil, clock++))
 
     private fun batch() = store.batch().map { it.cardId to it.qty }
     private fun owned(filter: InventoryFilter = InventoryFilter()) = store.inventory(filter).map { it.cardId to it.qty }
@@ -58,11 +68,11 @@ class InventoryStoreTest {
 
     @Test fun `undo takes back one copy at a time`() {
         scan(10); scan(4); scan(4)
-        assertEquals("Lightning Bolt", store.undo()!!.name)
+        store.undo()
         assertEquals(listOf(4 to 1, 10 to 1), batch())
         store.undo(); store.undo()
         assertTrue(batch().isEmpty())
-        assertNull(store.undo())
+        store.undo() // nothing left to take back
     }
 
     @Test fun `the running total skips cards without a price and says how many`() {
@@ -147,6 +157,80 @@ class InventoryStoreTest {
         assertTrue(batch().isEmpty())
     }
 
+    // --- The review pile ---------------------------------------------------------------------------
+
+    @Test fun `a card that wasn't recognized waits with its picture`() {
+        scan(4); unknown("a.jpg"); scan(10); unknown("b.jpg", Condition.LP, foil = true, language = "German")
+        assertEquals(listOf("b.jpg", "a.jpg"), store.unknowns().map { it.photo })
+        assertEquals(listOf(4, 2), store.unknowns().map { it.place })
+        assertEquals("only recognized cards are in the batch", listOf(10 to 1, 4 to 1), batch())
+        val second = store.unknowns().first()
+        assertEquals(listOf(Condition.LP, true, "German", true), second.run { listOf(condition, conditionGuessed, language, foil) })
+    }
+
+    @Test fun `looking it up puts it into the batch`() {
+        unknown("a.jpg"); val card = unknown("b.jpg", Condition.LP, foil = true, language = "German")
+        val line = store.settle(card, catalog.printing(4)!!)
+        assertEquals(listOf("a.jpg"), store.unknowns().map { it.photo })
+        assertEquals(line, store.batch().single())
+        assertEquals(listOf(4, "Foil", 900, Condition.LP, true, "German", 2), line.run { listOf(cardId, finish, cents, condition, conditionGuessed, language, place) })
+        assertFalse(line.unsure)
+        assertNull("the picture has done its job", line.photo)
+    }
+
+    @Test fun `unrecognized cards stay on the pile when the batch is saved or thrown away`() {
+        scan(4); unknown("a.jpg")
+        store.saveBatch()
+        assertEquals(1, store.unknowns().size)
+        assertEquals("its number belonged to that batch", 0, store.unknowns().single().place)
+        scan(4); store.discardBatch()
+        assertEquals(1, store.unknowns().size)
+        store.remove(store.unknowns().single())
+        assertTrue(store.unknowns().isEmpty())
+    }
+
+    @Test fun `undo takes back whatever was scanned last`() {
+        scan(4); unknown("a.jpg"); scan(10)
+        store.undo()
+        assertEquals(listOf(4 to 1), batch())
+        store.undo()
+        assertTrue(store.unknowns().isEmpty())
+        assertEquals(listOf(4 to 1), batch())
+    }
+
+    @Test fun `cards are numbered as they come`() {
+        assertEquals(1, store.nextPlace())
+        scan(4); scan(4); unknown("a.jpg")
+        assertEquals(4, store.nextPlace())
+        assertEquals("the last copy counts", 2, store.batch().single().place)
+        store.saveBatch()
+        assertEquals("every batch starts over", 1, store.nextPlace())
+    }
+
+    @Test fun `doubtful cards keep their pictures and stay apart`() {
+        scan(5, unsure = true, photo = "a.jpg"); scan(5, unsure = true, photo = "b.jpg"); scan(5)
+        assertEquals(listOf(5 to 1, 5 to 1, 5 to 1), batch())
+        store.saveBatch()
+        assertEquals(setOf(null, "a.jpg", "b.jpg"), store.inventory(InventoryFilter()).map { it.photo }.toSet())
+        scan(5); store.saveBatch()
+        assertEquals(listOf(1, 1, 2), owned().map { it.second }.sorted())
+        // Once it is settled, it joins the others.
+        val doubtful = store.inventory(InventoryFilter(unsureOnly = true)).first { it.photo == "a.jpg" }
+        val settled = store.update(doubtful.settled())
+        assertEquals(3, settled.qty)
+        assertNull(settled.photo)
+        assertEquals(setOf("b.jpg"), store.photos())
+    }
+
+    @Test fun `knows which pictures are still needed`() {
+        scan(5, unsure = true, photo = "a.jpg"); unknown("b.jpg"); scan(4)
+        assertEquals(setOf("a.jpg", "b.jpg"), store.photos())
+        val line = store.batch().first { it.photo != null }
+        val m10 = catalog.printing(4)!!
+        store.update(line.withPrinting(m10, m10.prices.first()))
+        assertEquals(setOf("b.jpg"), store.photos())
+    }
+
     // --- Guesses -----------------------------------------------------------------------------------
 
     @Test fun `remembers what was only guessed`() {
@@ -195,6 +279,9 @@ class InventoryStoreTest {
         val line = store.inventory(InventoryFilter(text = "bolt")).single()
         assertEquals(listOf("Lightning Bolt", "Foil", Condition.LP, 3, 900, true, 77L), line.run { listOf(name, finish, condition, qty, cents, unsure, time) })
         assertFalse(line.finishGuessed || line.conditionGuessed)
+        assertNull(line.photo)
+        unknown("a.jpg")
+        assertEquals(1, store.unknowns().size)
         scan(4, foil = true, condition = Condition.LP, conditionGuessed = true)
         store.saveBatch()
         assertEquals(7, store.inventory(InventoryFilter()).single().qty)
