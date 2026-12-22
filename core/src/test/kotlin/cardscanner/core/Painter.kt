@@ -69,7 +69,7 @@ class Scene(val ground: (x: Float, y: Float) -> Tone) {
      * many pixels one unit of the scene takes up there. [rotation] is how the sensor sits.
      */
     fun photograph(
-        width: Int, height: Int, scale: Float, blur: Float = 0.6f, noise: Float = 0f, seed: Long = 1, rotation: Int = 0,
+        width: Int, height: Int, scale: Float, blur: Float = 0.6f, noise: Float = 0f, seed: Long = 1, rotation: Int = 0, smear: Float = 0f,
         place: (x: Float, y: Float) -> Pair<Float, Float> = { x, y -> x / scale to y / scale },
     ): Picture {
         val planes = Array(3) { FloatArray(width * height) }
@@ -99,6 +99,7 @@ class Scene(val ground: (x: Float, y: Float) -> Tone) {
         val random = Random(seed)
         for (plane in planes) {
             if (blur > 0) soften(plane, width, height, blur)
+            if (smear > 1) smear(plane, width, height, smear.toInt())
             if (noise > 0) for (i in plane.indices) plane[i] += random.nextGaussian().toFloat() * noise
         }
         fun half(plane: FloatArray) = FloatArray((width / 2) * (height / 2)) { i ->
@@ -110,6 +111,14 @@ class Scene(val ground: (x: Float, y: Float) -> Tone) {
             width, height, channel(planes[0], width, height, rotation),
             channel(half(planes[1]), width / 2, height / 2, rotation), channel(half(planes[2]), width / 2, height / 2, rotation),
         )
+    }
+
+    private fun smear(plane: FloatArray, width: Int, height: Int, by: Int) {
+        val row = FloatArray(width)
+        for (y in 0 until height) {
+            for (x in 0 until width) row[x] = (0 until by).sumOf { plane[y * width + (x + it - by / 2).coerceIn(0, width - 1)].toDouble() }.toFloat() / by
+            row.copyInto(plane, y * width)
+        }
     }
 
     private fun soften(plane: FloatArray, width: Int, height: Int, sigma: Float) {

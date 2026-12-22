@@ -89,4 +89,26 @@ class CardFrameTest {
         assertNull("half outside", off(card.photograph(dx = 25f)))
         assertNull("no edge visible: black on black", off(TestCard(table = TestCard.BLACK, art = false).photograph()))
     }
+
+    private fun softness(photo: TestCard.Photo): Float = CardFrame.find(photo.picture, photo.outline)!!.softness(photo.picture)
+
+    @Test
+    fun `says how blurred the edges are, whatever the card looks like`() {
+        for ((blur, wide) in listOf(0.7f to 0.7f..1.6f, 1.5f to 1.7f..2.6f, 3f to 3.4f..5f)) {
+            val soft = listOf(
+                softness(TestCard().photograph(blur = blur)),
+                softness(TestCard(TestCard.YELLOW, TestCard.DARK_MAT).photograph(dx = 1f, turn = 2f, blur = blur, noise = 5f)),
+                softness(TestCard(borderWidth = 0f).photograph(turn = -1f, blur = blur)),
+                softness(TestCard(TestCard.SILVER, shadow = 1.5f).photograph(blur = blur)),
+            )
+            assertTrue("blurred by $blur: $soft", soft.all { it in wide })
+        }
+    }
+
+    @Test
+    fun `sees blur in one direction, too`() {
+        // Moving sideways only smears the left and the right edge.
+        val soft = softness(TestCard().photograph(smear = 9f))
+        assertTrue("$soft", soft > 3.5f)
+    }
 }

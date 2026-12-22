@@ -52,6 +52,52 @@ class CardFrame(private val corners: FloatArray) {
         return (d * u + e * v + f) / (g * u + h * v + 1)
     }
 
+    /**
+     * How blurred the picture is, in pixels: the edge of a card is a clean step, so whatever makes it
+     * wider is blur.
+     */
+    fun softness(picture: Picture): Float {
+        fun side(fromX: Float, fromY: Float, toX: Float, toY: Float, inX: Float, inY: Float): Float? =
+            (0 until 16).mapNotNull { i ->
+                val share = 0.12f + 0.76f * i / 15
+                val across = fromX + (toX - fromX) * share
+                val down = fromY + (toY - fromY) * share
+                val dx = x(across + inX, down + inY) - x(across, down)
+                val dy = y(across + inX, down + inY) - y(across, down)
+                val length = hypot(dx, dy)
+                step(picture, x(across, down), y(across, down), dx / length, dy / length)
+            }.sorted().let { if (it.size < 5) null else it[it.size / 2] }
+
+        val sides = listOfNotNull(
+            side(0f, 0f, WIDTH, 0f, 0f, 1f), side(WIDTH, 0f, WIDTH, HEIGHT, -1f, 0f),
+            side(0f, HEIGHT, WIDTH, HEIGHT, 0f, -1f), side(0f, 0f, 0f, HEIGHT, 1f, 0f),
+        ).sortedDescending()
+        // Movement smears two sides at least. A single soft one lies in the shadow.
+        return sides.getOrNull(1) ?: sides.firstOrNull() ?: 0f
+    }
+
+    /**
+     * How many pixels the brightness takes for the middle half of its way from the table to the card.
+     * (inX, inY) is the direction into the card. Null when both are about equally bright.
+     */
+    private fun step(picture: Picture, x: Float, y: Float, inX: Float, inY: Float): Float? {
+        val light = FloatArray(49) { i ->
+            val depth = (i - 24) / 2f
+            var sum = 0f
+            for (beside in -1..1) sum += picture.light(x + inX * depth - inY * 2 * beside, y + inY * depth + inX * 2 * beside)
+            sum / 3
+        }
+        val outside = light.copyOfRange(0, 9).average().toFloat()
+        val inside = light.copyOfRange(40, 49).average().toFloat()
+        if (abs(inside - outside) < 20) return null
+        fun share(i: Int) = (light[i] - outside) / (inside - outside)
+        val quarter = (48 downTo 1).firstOrNull { share(it - 1) < 0.25f } ?: return null
+        val most = (quarter..47).firstOrNull { share(it + 1) > 0.75f } ?: return null
+        val from = quarter - (share(quarter) - 0.25f) / maxOf(share(quarter) - share(quarter - 1), 1e-3f)
+        val to = most + (0.75f - share(most)) / maxOf(share(most + 1) - share(most), 1e-3f)
+        return maxOf(to - from, 0f) / 2
+    }
+
     companion object {
         const val WIDTH = 63f
         const val HEIGHT = 88f

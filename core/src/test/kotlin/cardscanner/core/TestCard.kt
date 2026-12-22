@@ -52,11 +52,11 @@ class TestCard(
     /**
      * Photographs it with [scale] pixels per millimeter where the outline is, but the card itself
      * shifted, turned, and seen a little from the side. The lower left corner may be [bent] up, which
-     * makes it look that many millimeters shorter.
+     * makes it look that many millimeters shorter. [smear] is by how many pixels it moved to the side meanwhile.
      */
     fun photograph(
         scale: Float = 15.7f, dx: Float = 0f, dy: Float = 0f, turn: Float = 0f, size: Float = 1f, tilt: Float = 0f,
-        blur: Float = 0.8f, noise: Float = 3f, seed: Long = 1, rotation: Int = 0, bent: Float = 0f,
+        blur: Float = 0.8f, noise: Float = 3f, seed: Long = 1, rotation: Int = 0, bent: Float = 0f, smear: Float = 0f,
     ): Photo {
         val margin = 7f
         val width = ((63 + 2 * margin) * scale).toInt() / 2 * 2
@@ -81,7 +81,7 @@ class TestCard(
             val near = (1 - (card.first + 88 - card.second) / 14).coerceAtLeast(0f) // 1 in the corner, 0 some way off
             return card.first - bent * near * near to card.second + bent * near * near
         }
-        val picture = scene.photograph(width, height, scale * size, blur, noise, seed, rotation) { x, y -> toCard(x / scale - margin, y / scale - margin) }
+        val picture = scene.photograph(width, height, scale * size, blur, noise, seed, rotation, smear) { x, y -> toCard(x / scale - margin, y / scale - margin) }
         val corners = listOf(0f to 0f, 63f to 0f, 63f to 88f, 0f to 88f).map { (x, y) ->
             toOutline(x, y).let { (a, b) -> (a + margin) * scale to (b + margin) * scale }
         }
