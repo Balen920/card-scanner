@@ -108,8 +108,8 @@ class MatcherTest {
 
     @Test fun `a card in another language is found by its set and number, but flagged`() {
         val card = inGerman(CardText.magic2024("Falsch zurückgekehrt", "0086", "DSK"))
-        assertUnsure(11, match(card, card, card))
-        assertNull("two pictures are not enough without a name", match(card, card))
+        assertUnsure(11, match(card, card))
+        assertNull("once is not enough without a name", match(card))
     }
 
     @Test fun `so is a Lorcana card in another language`() {
@@ -124,7 +124,8 @@ class MatcherTest {
 
     @Test fun `pictures that show different numbers settle nothing without a name`() {
         fun card(number: String) = inGerman(CardText.magic2024("Falsch zurückgekehrt", number, "DSK"))
-        assertNull(match(card("0086"), card("0309"), card("0086"), card("0309")))
+        assertNull("two different cards", match(card("0086"), card("0241"), card("0086"), card("0241")))
+        assertUnsure(11, match(card("0086"), card("0241"), card("0086")))
     }
 
     @Test fun `Pokemon promo number`() {

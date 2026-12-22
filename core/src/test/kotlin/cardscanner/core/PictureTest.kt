@@ -61,4 +61,19 @@ class PictureTest {
         assertEquals(150f, picture.light(9f, 3f), 0.01f)
         assertEquals(128f, picture.red(99f, 99f), 0.01f)
     }
+
+    @Test
+    fun `reads the format NV21`() {
+        val pixels = ByteArray(4 * 2 * 3 / 2)
+        for (i in 0 until 8) pixels[i] = (10 * i).toByte()
+        byteArrayOf(100, 50, 101, 51).copyInto(pixels, 8) // red, blue, red, blue
+        val upright = Picture.of(pixels, 4, 2, 0)
+        assertEquals(listOf(4, 2), listOf(upright.width, upright.height))
+        assertEquals(60f, upright.light(2f, 1f), 0f)
+        assertEquals(51f, upright.blue(2.5f, 0.5f), 0f)
+        assertEquals(101f, upright.red(2.5f, 0.5f), 0f)
+        val turned = Picture.of(pixels, 4, 2, 90)
+        assertEquals(listOf(2, 4), listOf(turned.width, turned.height))
+        assertEquals("the first column, from the bottom up, comes first", 40f, turned.light(0f, 0f), 0f)
+    }
 }

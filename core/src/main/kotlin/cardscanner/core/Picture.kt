@@ -44,6 +44,21 @@ class Picture(
 
     fun red(x: Float, y: Float): Float = between(red, (x - 0.5f) / 2, (y - 0.5f) / 2, width / 2, height / 2)
 
+    companion object {
+        /** A picture in the format NV21: all brightness first, then both colors in turn. [width] and [height] are before turning it. */
+        fun of(pixels: ByteArray, width: Int, height: Int, rotation: Int): Picture {
+            val colors = width * height
+            fun color(offset: Int) = Channel.of(
+                ByteBuffer.wrap(pixels, colors + offset, pixels.size - colors - offset).slice(), width, 2, width / 2, height / 2, rotation,
+            )
+            val sideways = rotation % 180 != 0
+            return Picture(
+                if (sideways) height else width, if (sideways) width else height,
+                Channel.of(ByteBuffer.wrap(pixels), width, 1, width, height, rotation), blue = color(1), red = color(0),
+            )
+        }
+    }
+
     /** The value at a place between pixels. Outside, the picture goes on as it ends. */
     private fun between(channel: Channel, x: Float, y: Float, columns: Int, rows: Int): Float {
         val cx = x.coerceIn(0f, columns - 1f)

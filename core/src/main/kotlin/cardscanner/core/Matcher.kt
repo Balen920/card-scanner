@@ -50,7 +50,7 @@ class Matcher(private val catalog: Catalog) {
         val votes = readings.flatMap(::numbered).groupingBy { it }.eachCount()
         val most = votes.values.maxOrNull() ?: return null
         val winners = votes.filterValues { it == most }.keys.toList()
-        if (most < PICTURES_WITHOUT_NAME || winners.distinctBy { it.name }.size > 1) return null
+        if (most < READINGS_WITHOUT_NAME || winners.distinctBy { it.name }.size > 1) return null
         return CardMatch(likeliest(winners, readings), certain = false, nameScore = 0f, sightings = most)
     }
 
@@ -211,7 +211,8 @@ class Matcher(private val catalog: Catalog) {
         const val WEAKEST_NAME = 0.55f
         const val ENOUGH = 0.8f      // a clear name alone, or a poor one with a number to back it
         const val CLEAR_NAME = 0.9f  // nothing but this name; an exact number of another card must be misread
-        const val PICTURES_WITHOUT_NAME = 3
+
+        const val READINGS_WITHOUT_NAME = 2
 
         // How much one picture proves. Only SAME_SET and up can settle which printing it is.
         const val HINT = 1           // the number fits, but what came with it doesn't
