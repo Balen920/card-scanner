@@ -251,8 +251,11 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
             val softness = edges() ?: Float.MAX_VALUE
             val isBetter = softness < card.softness
             if (isBetter) card.softness = softness
-            if (card.softness <= sharpEnough() || time - card.takenAt >= tuning.patience) return count(card, useKept = !isBetter).also { card.takenAt = time }
-            return if (isBetter) Take(card.card, Take.Kind.KEEP) else null
+            if (card.softness > sharpEnough() && time - card.takenAt < tuning.patience) {
+                return if (isBetter) Take(card.card, Take.Kind.KEEP) else null
+            }
+            card.takenAt = time
+            return count(card, useKept = !isBetter)
         }
         if (!card.counted) {
             // Maybe its edges can be made out by now: a finger is gone, or the table under it moved.

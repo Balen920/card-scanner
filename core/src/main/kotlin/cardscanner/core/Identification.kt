@@ -64,10 +64,14 @@ class Identification internal constructor(private val reader: CardReader, privat
         match = matcher.resolve(readings)
     }
 
-    private fun attempt(picture: Int, kind: Attempt.Kind): Attempt? = if (tried.add(picture to kind)) Attempt(picture, kind) else null
+    private fun attempt(picture: Int, kind: Attempt.Kind): Attempt? =
+        if (tried.add(picture to kind)) Attempt(picture, kind) else null
 
-    private fun missesMark(): Boolean = mark == null && match!!.printing.let { it.set.hasFoilMark && Finishes.isOpen(it.prices, Look()) }
+    private fun missesMark(): Boolean =
+        mark == null && match!!.printing.let { it.set.hasFoilMark && Finishes.isOpen(it.prices, Look()) }
 
     /** Whether anything on the card could be read that belongs on one. */
-    private fun isLegible() = readings.any { reading -> reading.setCodes.isNotEmpty() || reading.numbers.any { it.strong } || reading.names.any { it.score >= 0.7f } }
+    private fun isLegible() = readings.any { reading ->
+        reading.setCodes.isNotEmpty() || reading.numbers.any { it.strong } || reading.names.any { it.score >= 0.7f }
+    }
 }

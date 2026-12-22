@@ -40,7 +40,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -107,7 +106,9 @@ private class Doubt(val place: Int, val photo: String?, val title: String, val t
 private fun ScanViewModel.doubts(): List<Doubt> {
     fun number(place: Int) = if (place > 0) "card $place" else "from an earlier batch"
     val lines = batch.filter { it.unsure }.map { Doubt(it.place, it.photo, it.name, "${it.details()}, ${number(it.place)}", Sheet.Edit(it.rowId)) }
-    val others = unknowns.map { Doubt(it.place, it.photo, "Not recognized", number(it.place).replaceFirstChar(Char::uppercase), Sheet.LookUp(it.rowId)) }
+    val others = unknowns.map {
+        Doubt(it.place, it.photo, "Not recognized", number(it.place).replaceFirstChar(Char::uppercase), Sheet.LookUp(it.rowId))
+    }
     return (lines + others).sortedByDescending { it.place }
 }
 

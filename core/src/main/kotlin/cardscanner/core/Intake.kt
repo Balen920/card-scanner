@@ -178,10 +178,13 @@ class Intake(private val store: InventoryStore) {
     private fun line(card: Card, match: CardMatch, finding: Finding): CardLine {
         val switches = card.switches
         val prices = match.printing.prices
-        val finish = if (switches.foil == null) Finishes.guess(prices, finding.look) else Finishes.pick(prices, switches.foil)?.let { FinishGuess(it, guessed = false) }
+        val finish =
+            if (switches.foil == null) Finishes.guess(prices, finding.look)
+            else Finishes.pick(prices, switches.foil)?.let { FinishGuess(it, guessed = false) }
         return CardLine.of(match.printing, finish?.price, card.time).copy(
             finishGuessed = finish?.guessed == true,
-            condition = switches.condition ?: finding.look.wear?.condition ?: Condition.NM, conditionGuessed = switches.condition == null,
+            condition = switches.condition ?: finding.look.wear?.condition ?: Condition.NM,
+            conditionGuessed = switches.condition == null,
             language = switches.language, unsure = !match.certain, photo = finding.photo.takeIf { !match.certain }, place = card.place,
         )
     }

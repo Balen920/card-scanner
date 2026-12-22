@@ -93,7 +93,8 @@ class Shine internal constructor(
 
         /** What several pictures show on average. */
         fun middle(shines: List<Shine>): Shine {
-            fun middle(part: (Shine) -> Float) = shines.map(part).filterNot { it.isNaN() }.sorted().let { if (it.isEmpty()) Float.NaN else it[it.size / 2] }
+            fun middle(part: (Shine) -> Float) =
+                shines.map(part).filterNot { it.isNaN() }.sorted().let { if (it.isEmpty()) Float.NaN else it[it.size / 2] }
             return Shine(middle { it.whole }, middle { it.picture }, middle { it.text }, middle { it.light })
         }
 
@@ -150,12 +151,16 @@ class Shine internal constructor(
             fun shine(): Shine? {
                 fun average(cells: FloatArray) = (0 until ACROSS * DOWN).sumOf { cells[3 * it].toDouble() } / (ACROSS * DOWN)
                 if (minOf(average(one), average(other)) < DARKEST) return null
-                val windows = List((DOWN - WINDOW) / STEP + 1) { row -> List((ACROSS - WINDOW) / STEP + 1) { column -> window(column * STEP, row * STEP) } }
+                val windows = List((DOWN - WINDOW) / STEP + 1) { row ->
+                    List((ACROSS - WINDOW) / STEP + 1) { column -> window(column * STEP, row * STEP) }
+                }
                 val whole = score(windows.flatten())
                 if (whole.isNaN()) return null
                 fun inside(rows: IntRange) = score(windows.slice(rows).flatMap { it.slice(INSIDE) })
                 val brighter = windows.flatten().filterNotNull().map { it[3] }.sorted()
-                return Shine(whole, inside(PICTURE), inside(TEXT), light = brighter[(brighter.size - 1) * 9 / 10] - brighter[(brighter.size - 1) / 10])
+                val most = brighter[(brighter.size - 1) * 9 / 10]
+                val least = brighter[(brighter.size - 1) / 10]
+                return Shine(whole, inside(PICTURE), inside(TEXT), light = most - least)
             }
 
             private fun score(windows: List<FloatArray?>): Float {
@@ -271,7 +276,8 @@ private class Alignment(private val p: DoubleArray) {
                 val right = minOf(i % columns + reach + 1, columns)
                 val top = maxOf(i / columns - reach, 0)
                 val bottom = minOf(i / columns + reach + 1, rows)
-                fun box(of: DoubleArray) = of[bottom * (columns + 1) + right] - of[top * (columns + 1) + right] - of[bottom * (columns + 1) + left] + of[top * (columns + 1) + left]
+                fun box(of: DoubleArray) = of[bottom * (columns + 1) + right] - of[top * (columns + 1) + right] -
+                    of[bottom * (columns + 1) + left] + of[top * (columns + 1) + left]
                 val n = (right - left) * (bottom - top)
                 val mean = box(sums) / n
                 val spread = sqrt(maxOf(box(squares) / n - mean * mean, 0.0))
@@ -362,7 +368,8 @@ private class Alignment(private val p: DoubleArray) {
             // First roughly, by trying out how far it may have moved.
             var best = Drawing(before, 2f).let { small ->
                 val other = Drawing(after, 2f)
-                (-3..3).flatMap { dy -> (-3..3).map { dx -> Alignment(doubleArrayOf(1.0, 0.0, dx * 2.0 / UNIT, 0.0, 1.0, dy * 2.0 / UNIT, 0.0, 0.0)) } }
+                val shifts = (-3..3).flatMap { dy -> (-3..3).map { dx -> dx * 2.0 / UNIT to dy * 2.0 / UNIT } }
+                shifts.map { (across, down) -> Alignment(doubleArrayOf(1.0, 0.0, across, 0.0, 1.0, down, 0.0, 0.0)) }
                     .maxBy { it.likeness(small, other) }
             }
             for (cell in listOf(2f, 1f)) {

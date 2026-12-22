@@ -96,7 +96,11 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
             val middle = part.places.first + part.places.count() / 2
             for (place in part.places) {
                 val side = if (!part.corner) part else parts[if (place < middle) i - 1 else (i + 1) % parts.size]
-                for (channel in 0 until 3) usual[3 * place + channel] = if (place > part.places.first && (!part.corner || place != middle)) usual[3 * place - 3 + channel] else median(side.places.map { borderHere[3 * it + channel] })
+                val isSameSide = place > part.places.first && (!part.corner || place != middle)
+                for (channel in 0 until 3) {
+                    usual[3 * place + channel] =
+                        if (isSameSide) usual[3 * place - 3 + channel] else median(side.places.map { borderHere[3 * it + channel] })
+                }
             }
         }
     }
@@ -165,7 +169,8 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         val cardboard = BooleanArray(count) { strange[it] && isCardboard(it) }
         for (run in runs(cardboard, 0)) {
             // Bare cardboard begins and ends sharply. Glare comes and goes.
-            val sharp = listOf(run.first() - 3, run.last() + 3).map { (it + count) % count }.all { cardboard[it] || whiteness(borderHere, it, it) < 0.25f }
+            val sharp = listOf(run.first() - 3, run.last() + 3).map { (it + count) % count }
+                .all { cardboard[it] || whiteness(borderHere, it, it) < 0.25f }
             if (sharp) for (place in run) begins[place] = DEEPEST
         }
         return runs(strange, 0).count { run -> run.size > 1 && run.all { begins[it].isNaN() } } <= MOST_OTHERS
@@ -288,7 +293,11 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
             for (place in known) {
                 val t = along(side, place).toDouble()
                 val off = begins[place] - edge.at(t.toFloat())
-                val weight = if (gentle) (if (off > 0) 0.05 else 1.0) / (1 + (off / 0.2) * (off / 0.2)) else if (off < maxOf(0.05f, 2 * noise) && off > -0.3f) 1.0 else 0.0
+                val weight = when {
+                    gentle -> (if (off > 0) 0.05 else 1.0) / (1 + (off / 0.2) * (off / 0.2))
+                    off < maxOf(0.05f, 2 * noise) && off > -0.3f -> 1.0
+                    else -> 0.0
+                }
                 var power = weight
                 for (k in 0..4) { sums[k] += power; if (k < 3) sums[5 + k] += power * begins[place]; power *= t }
             }
@@ -328,7 +337,8 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
                 isGentle(run, receded) -> if (run.count(::whiterThanTable) < 0.3f * run.size) for (place in run) bare[place] = false
                 run.none { bare[it] } -> covered += run.size
                 // Nicks in an edge that doesn't lie flat.
-                whole.isNotEmpty() && 2 * whole.size >= run.size && isGentle(whole, receded) -> for (place in run) if (bare[place]) depth[place] -= bend(place, whole, receded)
+                whole.isNotEmpty() && 2 * whole.size >= run.size && isGentle(whole, receded) ->
+                    for (place in run) if (bare[place]) depth[place] -= bend(place, whole, receded)
             }
         }
         // Something is lying over the edge, so there is no telling what is below it.
@@ -375,7 +385,8 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
     }
 
     /** Whether white cardboard lies bare between the border and the ideal outline, or could: on a white table that can't be told. */
-    private fun showsCardboard(place: Int): Boolean = strips[place] > 0 || !begins[place].isNaN() && gap(place).any { whiteness(tones, it, place) > 0.5f && colorless(tones, it, place) }
+    private fun showsCardboard(place: Int): Boolean = strips[place] > 0 ||
+        !begins[place].isNaN() && gap(place).any { whiteness(tones, it, place) > 0.5f && colorless(tones, it, place) }
 
     private fun whiterThanTable(place: Int): Boolean =
         strips[place] > 0 || !begins[place].isNaN() && gap(place).any { tones[3 * it] > table[3 * place] + 15 && colorless(tones, it, place) }

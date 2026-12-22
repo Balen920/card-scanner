@@ -143,9 +143,10 @@ class InventoryStore(private val db: Db) {
     /** Brings a database of an earlier version up to date. */
     fun upgrade(from: Int) {
         if (from >= 2) return
-        for (column in listOf("finish_guessed INTEGER NOT NULL DEFAULT 0", "condition_guessed INTEGER NOT NULL DEFAULT 0", "photo TEXT", "place INTEGER NOT NULL DEFAULT 0")) {
-            db.run("ALTER TABLE line ADD COLUMN $column")
-        }
+        db.run("ALTER TABLE line ADD COLUMN finish_guessed INTEGER NOT NULL DEFAULT 0")
+        db.run("ALTER TABLE line ADD COLUMN condition_guessed INTEGER NOT NULL DEFAULT 0")
+        db.run("ALTER TABLE line ADD COLUMN photo TEXT")
+        db.run("ALTER TABLE line ADD COLUMN place INTEGER NOT NULL DEFAULT 0")
         createReviewPile()
     }
 

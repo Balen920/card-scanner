@@ -55,10 +55,12 @@ fun SettingsScreen(prefs: Prefs, cards: CardList, onBack: () -> Unit) {
                 Toggle("Sounds", "One when a card was taken, another when it is worth pulling out", prefs.sounds) { prefs.sounds = it }
                 Toggle("Vibration", null, prefs.vibration) { prefs.vibration = it }
                 Toggle(
-                    "Blink the light to spot foil", "Only when a card is left lying, and only if nothing else tells. Never while you feed cards quickly.",
-                    prefs.blink,
+                    "Blink the light to spot foil",
+                    "Only when a card is left lying, and only if nothing else tells. Never while you feed cards quickly.", prefs.blink,
                 ) { prefs.blink = it }
-                Toggle("Show measurements", "What the guesses about foil and condition are based on, below each card", prefs.measurements) { prefs.measurements = it }
+                Toggle("Show measurements", "What the guesses about foil and condition are based on, below each card", prefs.measurements) {
+                    prefs.measurements = it
+                }
                 Line()
 
                 Column(Modifier.padding(16.dp)) {

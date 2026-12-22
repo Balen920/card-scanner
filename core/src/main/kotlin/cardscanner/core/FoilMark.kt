@@ -42,7 +42,8 @@ object FoilMark {
         val apart = language.left - code.right
         if (roughly < 8 || apart < 0.2f * roughly || apart > 3.5f * roughly || abs(code.middle - language.middle) > 0.6f * roughly) return null
 
-        val ground = percentile(values(picture, Box(code.right, minOf(code.top, language.top), language.left, maxOf(code.bottom, language.bottom))), 0.5f)
+        val gapThere = Box(code.right, minOf(code.top, language.top), language.left, maxOf(code.bottom, language.bottom))
+        val ground = percentile(values(picture, gapThere), 0.5f)
         val inside = values(picture, code) + values(picture, language)
         val above = percentile(inside, 0.95f) - ground
         val below = percentile(inside, 0.05f) - ground
@@ -58,7 +59,9 @@ object FoilMark {
         val letters = values(picture, first) + values(picture, second)
         val coverage = letters.sumOf { ((it - ground) / full).toDouble() }.toFloat() / letters.size
         if (coverage < 0.1f) return null
-        val between = Box(first.right + 1, minOf(first.top, second.top) - 0.1f * size, second.left - 1, maxOf(first.bottom, second.bottom) + 0.1f * size)
+        val between = Box(
+            first.right + 1, minOf(first.top, second.top) - 0.1f * size, second.left - 1, maxOf(first.bottom, second.bottom) + 0.1f * size,
+        )
 
         // How much ink stands in each column between the two words.
         val start = between.left.toInt()

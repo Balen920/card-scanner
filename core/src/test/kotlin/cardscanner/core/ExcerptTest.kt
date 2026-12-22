@@ -14,13 +14,17 @@ class ExcerptTest {
             val frame = frame(photo)
             val excerpt = Excerpt.of(photo.picture, frame)
             assertEquals(excerpt.width * excerpt.height * 3 / 2, excerpt.pixels.size)
-            assertTrue("only a little around it", excerpt.width in (63 * photo.scale).toInt()..(76 * photo.scale).toInt() && excerpt.height in (88 * photo.scale).toInt()..(100 * photo.scale).toInt())
+            assertTrue("${excerpt.width / photo.scale} mm wide", excerpt.width / photo.scale in 63f..76f)
+            assertTrue("${excerpt.height / photo.scale} mm high", excerpt.height / photo.scale in 88f..100f)
             for ((across, down) in listOf(10f to 7f, 55f to 80f, 8f to 84f)) {
                 val x = frame.x(across, down)
                 val y = frame.y(across, down)
                 // The same spot in the excerpt, by its brightness and by the place it gives for text there.
-                val left = (0 until 400).first { shift -> (0..40).all { photo.picture.light((shift + it).toFloat(), 300f).toInt() == excerpt.at(it, 300 - top(photo, excerpt)) } }
-                val line = excerpt.line("x", Box(x - left - 3, y - top(photo, excerpt) - 3, x - left + 3, y - top(photo, excerpt) + 3), true)!!
+                val top = top(photo, excerpt)
+                val left = (0 until 400).first { left ->
+                    (0..40).all { photo.picture.light((left + it).toFloat(), 300f).toInt() == excerpt.at(it, 300 - top) }
+                }
+                val line = excerpt.line("x", Box(x - left - 3, y - top - 3, x - left + 3, y - top + 3), true)
                 assertEquals(across / 63, (line.left + line.right) / 2, 0.002f)
                 assertEquals(down / 88, line.middle, 0.002f)
                 assertEquals(true, line.mark)
@@ -32,7 +36,9 @@ class ExcerptTest {
 
     /** The row of the photo in which the excerpt begins. */
     private fun top(photo: TestCard.Photo, excerpt: Excerpt): Int = (0 until 400).first { top ->
-        (0 until 400).any { left -> (0 until 120 step 7).all { photo.picture.light((left + it).toFloat(), (top + it).toFloat()).toInt() == excerpt.at(it, it) } }
+        (0 until 400).any { left ->
+            (0 until 120 step 7).all { photo.picture.light((left + it).toFloat(), (top + it).toFloat()).toInt() == excerpt.at(it, it) }
+        }
     }
 
     @Test

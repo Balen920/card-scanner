@@ -39,11 +39,16 @@ class IntakeTest {
     }
 
     /** Puts a card down and recognizes it. */
-    private fun scan(id: Int?, kind: Take.Kind = Take.Kind.NEW, switches: Switches = Switches(), certain: Boolean = true, name: Float = 1f, look: Look = Look()) =
-        find(take(kind, switches), id, certain, name, look)
+    private fun scan(
+        id: Int?, kind: Take.Kind = Take.Kind.NEW, switches: Switches = Switches(), certain: Boolean = true, name: Float = 1f,
+        look: Look = Look(),
+    ) = find(take(kind, switches), id, certain, name, look)
 
     private fun batch() = store.batch().reversed().map { it.cardId to it.qty }
     private fun line() = store.batch().first()
+
+    /** Finish and condition of the last card, and whether each is a guess. */
+    private fun guesses() = line().let { listOf(it.finish, it.finishGuessed, it.condition, it.conditionGuessed) }
 
     private val copter = 10
     private val bolt = 4
@@ -132,19 +137,20 @@ class IntakeTest {
     // --- Switches and looks ---------------------------------------------------------------------------------
 
     @Test fun `what is set for the whole stack isn't guessed`() {
-        scan(copter, switches = Switches(foil = true, condition = Condition.MP, language = "French"), look = Look(mark = false, wear = Wear(emptyList(), emptyList())))
-        val line = line()
-        assertEquals(listOf("Foil", false, Condition.MP, false, "French"), listOf(line.finish, line.finishGuessed, line.condition, line.conditionGuessed, line.language))
-        assertEquals(450, line.cents)
+        val untouched = Wear(emptyList(), emptyList())
+        scan(copter, switches = Switches(foil = true, condition = Condition.MP, language = "French"), look = Look(mark = false, wear = untouched))
+        assertEquals(listOf("Foil", false, Condition.MP, false), guesses())
+        assertEquals("French", line().language)
+        assertEquals(450, line().cents)
         scan(copter, switches = Switches(foil = false), look = Look(mark = true))
         assertEquals("Normal", line().finish)
     }
 
     @Test fun `otherwise the camera decides`() {
         scan(copter, look = Look(mark = true, wear = Wear(listOf(30f, 30f), emptyList())))
-        assertEquals(listOf("Foil", false, Condition.LP, true), listOf(line().finish, line().finishGuessed, line().condition, line().conditionGuessed))
+        assertEquals(listOf("Foil", false, Condition.LP, true), guesses())
         scan(pikachu)
-        assertEquals(listOf("Normal", true, Condition.NM, true), listOf(line().finish, line().finishGuessed, line().condition, line().conditionGuessed))
+        assertEquals(listOf("Normal", true, Condition.NM, true), guesses())
     }
 
     // --- Knowing better later ---------------------------------------------------------------------------------
@@ -181,7 +187,8 @@ class IntakeTest {
         find(card, pikachu)
         assertEquals("nothing new about it", listOf(pikachu to 3), batch())
         find(card, pikachu, look = reverse)
-        assertEquals(listOf(listOf("Reverse Holofoil", 1, 1), listOf("Normal", 2, 3)), store.batch().reversed().map { listOf(it.finish, it.qty, it.place) })
+        val lines = store.batch().reversed().map { listOf(it.finish, it.qty, it.place) }
+        assertEquals(listOf(listOf("Reverse Holofoil", 1, 1), listOf("Normal", 2, 3)), lines)
     }
 
     @Test fun `a better picture settles the printing`() {
@@ -227,7 +234,8 @@ class IntakeTest {
     @Test fun `a card can be added by hand`() {
         scan(copter)
         intake.add(SampleCards.catalog.printing(forest)!!, Switches(condition = Condition.LP, language = "Italian"), time)
-        assertEquals(listOf(forest, 2, Condition.LP, false, "Italian", false), line().let { listOf(it.cardId, it.place, it.condition, it.conditionGuessed, it.language, it.unsure) })
+        assertEquals(listOf("Normal", false, Condition.LP, false), guesses())
+        assertEquals(listOf(forest, 2, "Italian", false), line().let { listOf(it.cardId, it.place, it.language, it.unsure) })
         scan(bolt)
         intake.undo(); intake.undo()
         assertEquals(listOf(copter to 1), batch())
