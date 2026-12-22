@@ -10,11 +10,11 @@ import android.database.sqlite.SQLiteStatement
 import cardscanner.core.Db
 import cardscanner.core.InventoryStore
 
-/** Opens the inventory on this phone, creating it the first time. */
+/** Opens the inventory on this phone, creating it the first time and bringing it up to date after an update. */
 fun openInventory(context: Context): InventoryStore {
     val helper = object : SQLiteOpenHelper(context, "inventory.db", null, InventoryStore.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = InventoryStore(AndroidDb(db)).create()
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = InventoryStore(AndroidDb(db)).upgrade(oldVersion)
     }
     return InventoryStore(AndroidDb(helper.writableDatabase))
 }

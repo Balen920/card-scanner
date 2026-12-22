@@ -34,12 +34,19 @@ data class CardLine(
     /** The printing is a guess that nobody has confirmed yet. */
     val unsure: Boolean,
     val time: Long,
+    /** The camera only guessed the finish, or the condition. */
+    val finishGuessed: Boolean = false,
+    val conditionGuessed: Boolean = false,
 ) {
     val totalCents: Long? get() = cents?.let { it.toLong() * qty }
 
-    fun withFinish(price: FinishPrice) = copy(finish = price.finish, cents = price.cents)
+    // What somebody chose is no longer a guess.
 
-    /** The same copies, as another printing. Somebody chose it, so there is no doubt left. */
+    fun withFinish(price: FinishPrice) = copy(finish = price.finish, cents = price.cents, finishGuessed = false)
+
+    fun withCondition(condition: Condition) = copy(condition = condition, conditionGuessed = false)
+
+    /** The same copies, as another printing. */
     fun withPrinting(printing: Printing, price: FinishPrice?) = copy(
         cardId = printing.id, game = printing.game, name = printing.name.display,
         setCode = printing.set.code, setName = printing.set.name, number = printing.number,
@@ -89,7 +96,9 @@ class InventoryStore(private val db: Db) {
                 cents INTEGER,
                 unsure INTEGER NOT NULL,
                 time INTEGER NOT NULL,
-                search TEXT NOT NULL
+                search TEXT NOT NULL,
+                finish_guessed INTEGER NOT NULL DEFAULT 0,
+                condition_guessed INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -97,19 +106,27 @@ class InventoryStore(private val db: Db) {
         db.run("CREATE INDEX line_saved ON line (saved, time)")
     }
 
+    /** Brings a database of an earlier version up to date. */
+    fun upgrade(from: Int) {
+        if (from < 2) for (column in listOf("finish_guessed", "condition_guessed")) {
+            db.run("ALTER TABLE line ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     // --- The batch -------------------------------------------------------------------------------
 
     /** Adds one copy. The same card twice in a row becomes one line with two copies. */
     fun addScan(
         printing: Printing, price: FinishPrice?, condition: Condition, language: String, unsure: Boolean, time: Long,
+        finishGuessed: Boolean = false, conditionGuessed: Boolean = false,
     ): CardLine = db.transaction {
         val line = CardLine(
             0, false, printing.id, printing.game, printing.name.display, printing.set.code, printing.set.name,
             printing.number, printing.rarity, printing.variant, price?.finish ?: "Normal", condition, language,
-            1, price?.cents, unsure, time,
+            1, price?.cents, unsure, time, finishGuessed, conditionGuessed,
         )
         val last = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
-        if (last != null && last.key() == line.key() && last.unsure == unsure) {
+        if (last != null && last.key() == line.key() && last.doubts() == line.doubts()) {
             last.copy(qty = last.qty + 1, time = time).also(::write)
         } else {
             line.copy(rowId = insert(line))
@@ -129,17 +146,17 @@ class InventoryStore(private val db: Db) {
     }
 
     /**
-     * The card scanned last could be read better: makes one copy on [line] the right printing.
+     * More is known now about the card scanned last: makes the [change] to one copy on [line].
      * Returns null when the line has been removed in the meantime.
      */
-    fun correct(line: CardLine, printing: Printing, price: FinishPrice?): CardLine? = db.transaction {
+    fun correct(line: CardLine, change: (CardLine) -> CardLine): CardLine? = db.transaction {
         val now = lines("WHERE saved = 0 AND id = ?", line.rowId).firstOrNull()
         when {
             now == null -> null
-            now.qty == 1 -> now.withPrinting(printing, price).also(::write)
+            now.qty == 1 -> change(now).also(::write)
             else -> {
                 write(now.copy(qty = now.qty - 1))
-                now.withPrinting(printing, price).copy(qty = 1).let { it.copy(rowId = insert(it)) }
+                change(now).copy(qty = 1).let { it.copy(rowId = insert(it)) }
             }
         }
     }
@@ -151,7 +168,9 @@ class InventoryStore(private val db: Db) {
             UPDATE line SET
                 qty = qty + (SELECT SUM(b.qty) FROM line b WHERE b.saved = 0 AND $SAME_CARD),
                 unsure = MAX(unsure, (SELECT MAX(b.unsure) FROM line b WHERE b.saved = 0 AND $SAME_CARD)),
-                time = (SELECT MAX(b.time) FROM line b WHERE b.saved = 0 AND $SAME_CARD)
+                time = (SELECT MAX(b.time) FROM line b WHERE b.saved = 0 AND $SAME_CARD),
+                finish_guessed = MAX(finish_guessed, (SELECT MAX(b.finish_guessed) FROM line b WHERE b.saved = 0 AND $SAME_CARD)),
+                condition_guessed = MAX(condition_guessed, (SELECT MAX(b.condition_guessed) FROM line b WHERE b.saved = 0 AND $SAME_CARD))
             WHERE saved = 1 AND EXISTS (SELECT 1 FROM line b WHERE b.saved = 0 AND $SAME_CARD)
             """.trimIndent(),
         )
@@ -159,7 +178,7 @@ class InventoryStore(private val db: Db) {
             """
             INSERT INTO line ($COLUMNS)
             SELECT 1, card_id, game, name, set_code, set_name, number, rarity, variant, finish, condition, language,
-                   SUM(qty), cents, MAX(unsure), MAX(time), search
+                   SUM(qty), cents, MAX(unsure), MAX(time), search, MAX(finish_guessed), MAX(condition_guessed)
             FROM line
             WHERE saved = 0 AND NOT EXISTS (SELECT 1 FROM line b WHERE b.saved = 1 AND $SAME_CARD)
             GROUP BY card_id, finish, condition, language
@@ -227,7 +246,10 @@ class InventoryStore(private val db: Db) {
             line.also(::write)
         } else {
             remove(twin)
-            line.copy(qty = line.qty + twin.qty, unsure = line.unsure || twin.unsure).also(::write)
+            line.copy(
+                qty = line.qty + twin.qty, unsure = line.unsure || twin.unsure,
+                finishGuessed = line.finishGuessed || twin.finishGuessed, conditionGuessed = line.conditionGuessed || twin.conditionGuessed,
+            ).also(::write)
         }
     }
 
@@ -237,7 +259,7 @@ class InventoryStore(private val db: Db) {
 
     /** Restores a line that was removed a moment ago. */
     fun putBack(line: CardLine): CardLine = db.transaction {
-        db.run("INSERT INTO line ($COLUMNS, id) VALUES (${List(18) { "?" }.joinToString()})", *values(line), line.rowId)
+        db.run("INSERT INTO line ($COLUMNS, id) VALUES ($PLACES, ?)", *values(line), line.rowId)
         update(line) // the same card may have been saved since then
     }
 
@@ -258,6 +280,8 @@ class InventoryStore(private val db: Db) {
 
     private fun CardLine.key() = listOf(cardId, finish, condition, language)
 
+    private fun CardLine.doubts() = listOf(unsure, finishGuessed, conditionGuessed)
+
     private fun lines(rest: String, vararg args: Any?): List<CardLine> =
         db.query("SELECT id, $COLUMNS FROM line $rest", *args) { row ->
             CardLine(
@@ -266,7 +290,8 @@ class InventoryStore(private val db: Db) {
                 setName = row.text(6), number = row.text(7), rarity = row.text(8), variant = row.text(9),
                 finish = row.text(10), condition = Condition.entries.firstOrNull { it.name == row.text(11) } ?: Condition.NM,
                 language = row.text(12), qty = row.int(13), cents = if (row.isNull(14)) null else row.int(14),
-                unsure = row.int(15) == 1, time = row.long(16),
+                unsure = row.int(15) == 1, time = row.long(16), // 17 is only for searching
+                finishGuessed = row.int(18) == 1, conditionGuessed = row.int(19) == 1,
             )
         }
 
@@ -277,7 +302,7 @@ class InventoryStore(private val db: Db) {
     ) { Totals(it.int(0), it.long(1), it.int(2)) }.single()
 
     private fun insert(line: CardLine): Long =
-        db.insert("INSERT INTO line ($COLUMNS) VALUES (${List(17) { "?" }.joinToString()})", *values(line))
+        db.insert("INSERT INTO line ($COLUMNS) VALUES ($PLACES)", *values(line))
 
     private fun write(line: CardLine) {
         db.run(
@@ -291,13 +316,15 @@ class InventoryStore(private val db: Db) {
         line.rarity, line.variant, line.finish, line.condition.name, line.language, line.qty, line.cents,
         if (line.unsure) 1 else 0, line.time,
         Fold.normalize("${line.name} ${line.setName} ${line.setCode} ${line.number} ${line.variant}"),
+        if (line.finishGuessed) 1 else 0, if (line.conditionGuessed) 1 else 0,
     )
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
 
         private const val COLUMNS = "saved, card_id, game, name, set_code, set_name, number, rarity, variant, " +
-            "finish, condition, language, qty, cents, unsure, time, search"
+            "finish, condition, language, qty, cents, unsure, time, search, finish_guessed, condition_guessed"
+        private val PLACES = COLUMNS.split(", ").joinToString { "?" }
         private const val SAME_CARD = "b.card_id = line.card_id AND b.finish = line.finish " +
             "AND b.condition = line.condition AND b.language = line.language"
     }

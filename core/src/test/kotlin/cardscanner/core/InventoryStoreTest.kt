@@ -23,9 +23,10 @@ class InventoryStoreTest {
 
     private fun scan(
         id: Int, foil: Boolean = false, condition: Condition = Condition.NM, language: String = "English", unsure: Boolean = false,
+        finishGuessed: Boolean = false, conditionGuessed: Boolean = false,
     ): CardLine {
         val printing = catalog.printing(id)!!
-        return store.addScan(printing, Finishes.pick(printing.prices, foil), condition, language, unsure, clock++)
+        return store.addScan(printing, Finishes.pick(printing.prices, foil), condition, language, unsure, clock++, finishGuessed, conditionGuessed)
     }
 
     private fun batch() = store.batch().map { it.cardId to it.qty }
@@ -124,7 +125,7 @@ class InventoryStoreTest {
     @Test fun `a card read better later is corrected in place`() {
         val line = scan(5, unsure = true)
         val m10 = catalog.printing(4)!!
-        val corrected = store.correct(line, m10, m10.prices.first())!!
+        val corrected = store.correct(line) { it.withPrinting(m10, m10.prices.first()) }!!
         assertEquals(line.rowId, corrected.rowId)
         assertEquals(listOf(4 to 1), batch())
         assertFalse(store.batch().single().unsure)
@@ -134,7 +135,7 @@ class InventoryStoreTest {
         scan(5, unsure = true)
         val both = scan(5, unsure = true)
         val m10 = catalog.printing(4)!!
-        store.correct(both, m10, m10.prices.first())
+        store.correct(both) { it.withPrinting(m10, m10.prices.first()) }
         assertEquals(listOf(4 to 1, 5 to 1), batch())
         assertEquals(listOf(false, true), store.batch().map { it.unsure })
     }
@@ -142,8 +143,61 @@ class InventoryStoreTest {
     @Test fun `a card that was undone meanwhile is not corrected back`() {
         val line = scan(5, unsure = true)
         store.undo()
-        assertNull(store.correct(line, catalog.printing(4)!!, null))
+        assertNull(store.correct(line) { it.withPrinting(catalog.printing(4)!!, null) })
         assertTrue(batch().isEmpty())
+    }
+
+    // --- Guesses -----------------------------------------------------------------------------------
+
+    @Test fun `remembers what was only guessed`() {
+        val line = scan(4, foil = true, condition = Condition.LP, finishGuessed = true, conditionGuessed = true)
+        assertTrue(line.finishGuessed && line.conditionGuessed)
+        assertEquals(line, store.batch().single())
+        store.saveBatch()
+        assertTrue(store.inventory(InventoryFilter()).single().run { finishGuessed && conditionGuessed })
+    }
+
+    @Test fun `what somebody chose is no longer a guess`() {
+        val line = scan(4, foil = true, condition = Condition.LP, finishGuessed = true, conditionGuessed = true)
+        assertFalse(line.withFinish(catalog.printing(4)!!.prices.first()).finishGuessed)
+        val chosen = line.withCondition(Condition.LP)
+        assertEquals(Condition.LP to false, chosen.condition to chosen.conditionGuessed)
+        assertTrue("the finish is a guess all the same", chosen.finishGuessed)
+    }
+
+    @Test fun `a guessed copy doesn't join one that was chosen, until both are saved`() {
+        scan(4, finishGuessed = true); scan(4)
+        assertEquals(listOf(4 to 1, 4 to 1), batch())
+        store.saveBatch()
+        assertEquals(listOf(4 to 2), owned())
+        assertTrue(store.inventory(InventoryFilter()).single().finishGuessed)
+        scan(4, conditionGuessed = true); store.saveBatch()
+        assertTrue(store.inventory(InventoryFilter()).single().run { finishGuessed && conditionGuessed && qty == 3 })
+    }
+
+    @Test fun `an inventory from the first version keeps everything`() {
+        val old = testDb(folder.root.resolve("old.db"))
+        old.run(
+            "CREATE TABLE line (id INTEGER PRIMARY KEY AUTOINCREMENT, saved INTEGER NOT NULL, card_id INTEGER NOT NULL, game TEXT NOT NULL, " +
+                "name TEXT NOT NULL, set_code TEXT NOT NULL, set_name TEXT NOT NULL, number TEXT NOT NULL, rarity TEXT NOT NULL, " +
+                "variant TEXT NOT NULL, finish TEXT NOT NULL, condition TEXT NOT NULL, language TEXT NOT NULL, qty INTEGER NOT NULL, " +
+                "cents INTEGER, unsure INTEGER NOT NULL, time INTEGER NOT NULL, search TEXT NOT NULL)",
+        )
+        old.run("CREATE INDEX line_card ON line (card_id, finish, condition, language, saved)")
+        old.run("CREATE INDEX line_saved ON line (saved, time)")
+        for (saved in 0..1) old.run(
+            "INSERT INTO line (saved, card_id, game, name, set_code, set_name, number, rarity, variant, finish, condition, language, " +
+                "qty, cents, unsure, time, search) VALUES ($saved, 4, 'm', 'Lightning Bolt', 'M10', 'Magic 2010 (M10)', '146', 'C', '', " +
+                "'Foil', 'LP', 'English', 3, 900, 1, 77, 'lightning bolt magic 2010 m10 m10 146')",
+        )
+        store = InventoryStore(old)
+        store.upgrade(from = 1)
+        val line = store.inventory(InventoryFilter(text = "bolt")).single()
+        assertEquals(listOf("Lightning Bolt", "Foil", Condition.LP, 3, 900, true, 77L), line.run { listOf(name, finish, condition, qty, cents, unsure, time) })
+        assertFalse(line.finishGuessed || line.conditionGuessed)
+        scan(4, foil = true, condition = Condition.LP, conditionGuessed = true)
+        store.saveBatch()
+        assertEquals(7, store.inventory(InventoryFilter()).single().qty)
     }
 
     // --- The inventory ---------------------------------------------------------------------------
