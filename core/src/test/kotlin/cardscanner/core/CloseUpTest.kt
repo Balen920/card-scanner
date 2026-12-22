@@ -48,7 +48,7 @@ class CloseUpTest {
         val photo = card.photograph(turn = 181f)
         // The camera doesn't know, so its top left corner is the card's bottom right one.
         val seen = CardFrame((0 until 4).map { photo.corners[(it + 2) % 4] }.flatMap { listOf(it.first, it.second) }.toFloatArray())
-        assertTitle(CloseUp.of(photo.picture, seen, upsideDown = true), "upside down")
+        assertTitle(CloseUp.of(photo.picture, seen.turned()), "upside down")
     }
 
     @Test

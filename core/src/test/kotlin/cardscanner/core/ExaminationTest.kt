@@ -22,8 +22,11 @@ class ExaminationTest {
 
     private fun start(switches: Switches = Switches()) = Examination(identifier.start(switches.game), switches)
 
-    /** The card in the light of the room, or with the phone's light shining on it. Foil answers that with colors of its own. */
-    private fun photograph(lit: Boolean = false, foil: Boolean = false, seed: Long = 1): TestCard.Photo {
+    /**
+     * The card in the light of the room, or with the phone's light shining on it. Foil answers that with
+     * colors of its own, more or less [vivid] ones.
+     */
+    private fun photograph(lit: Boolean = false, foil: Boolean = false, seed: Long = 1, turn: Float = 0f, vivid: Float = 1f): TestCard.Photo {
         val card = TestCard(TestCard.YELLOW)
         card.scene.light { tone, x, y ->
             val angle = if (lit) 1.2f else 0f
@@ -32,10 +35,11 @@ class ExaminationTest {
             val gain = if (lit) 0.75f + 0.5f / (1 + (hypot(x - 30, y - 40) / 40).let { it * it }) else 1f
             Tone(
                 (tone.light + through * 45 * sin(wave) * cos(y / 4 - angle)) * gain,
-                128 + (tone.blue - 128 + through * 28 * sin(wave * 1.3f)) * gain, 128 + (tone.red - 128 + through * 28 * cos(wave * 0.8f + angle)) * gain,
+                128 + (tone.blue - 128 + through * 28 * vivid * sin(wave * 1.3f)) * gain,
+                128 + (tone.red - 128 + through * 28 * vivid * cos(wave * 0.8f + angle)) * gain,
             )
         }
-        return card.photograph(scale = 8f, dx = 1f, blur = 0.6f, seed = seed)
+        return card.photograph(scale = 8f, dx = 1f, blur = 0.6f, seed = seed, turn = turn)
     }
 
     /** Adds a picture in which text recognition always finds [text], and says what it was given to read. */
@@ -101,6 +105,54 @@ class ExaminationTest {
             assertFalse(card.wantsLight)
             assertEquals(if (foil) "Reverse Holofoil" else "Normal", Finishes.guess(card.match!!.printing.prices, card.look)?.price?.finish)
         }
+    }
+
+    @Test fun `in direct light, a single picture can be enough to see foil`() {
+        for (foil in listOf(true, false)) {
+            val card = start()
+            card.add(photograph(lit = true, foil = foil, vivid = 1.5f), pikachu)
+            assertEquals(if (foil) "Reverse Holofoil" else "Normal", Finishes.guess(card.match!!.printing.prices, card.look)?.price?.finish)
+            assertTrue("but two pictures tell more", card.wantsLight)
+        }
+    }
+
+    @Test fun `a card that lies upside down is judged the right way round`() {
+        for (foil in listOf(true, false)) {
+            val card = Examination(Identifier(SampleCards.catalog).start(null), Switches()) // that hasn't seen another card yet
+            val photo = photograph(lit = true, foil = foil, turn = 180f, vivid = 1.5f)
+            var tries = 0
+            card.add(photo.picture, photo.outline, CardFrame.of(photo.outline), { if (++tries == 2) pikachu else emptyList() }, { near })
+            assertEquals(105, card.match?.printing?.id)
+            // Otherwise the artwork, which has many colors, would be taken for the text.
+            assertEquals(if (foil) "Reverse Holofoil" else "Normal", Finishes.guess(card.match!!.printing.prices, card.look)?.price?.finish)
+        }
+    }
+
+    @Test fun `the clearest picture counts`() {
+        val card = start()
+        card.add(photograph(), pikachu)
+        val before = card.shimmer!!
+        assertTrue("$before", before < Shimmer.FOIL)
+        card.addLit(photograph(lit = true, foil = true, seed = 2, vivid = 1.5f).picture)
+        assertTrue("${card.shimmer}", card.shimmer!! > Shimmer.FOIL)
+        card.addLit(photograph(seed = 3).picture)
+        assertTrue("${card.shimmer}", card.shimmer!! > Shimmer.FOIL)
+    }
+
+    @Test fun `stray colors only count on cards that are plain under the text`() {
+        val magic = start()
+        magic.add(photograph(lit = true, foil = true, vivid = 1.5f), bolt)
+        assertTrue("measured anyway", magic.shimmer!! > Shimmer.FOIL)
+        assertNull(magic.look.shimmer)
+        val withEnergy = SampleCards.text().apply {
+            card(130, set(Game.POKEMON, "SVE", "SVE: Scarlet & Violet Energies", "2023-03-31"), "Basic Fire Energy", "002", "Normal" to 5, "Reverse Holofoil" to 40)
+        }.build()
+        val energy = Examination(Identifier(withEnergy).start(null), Switches())
+        energy.add(photograph(lit = true, foil = true, vivid = 1.5f), CardText.pokemon("Basic Fire Energy", "SVE EN 002"))
+        assertEquals("Basic Fire Energy", energy.match?.printing?.name?.display)
+        assertTrue(energy.shimmer!! > Shimmer.FOIL)
+        assertNull("it has a picture there", energy.look.shimmer)
+        assertNull("the switch decides", start(Switches(foil = false)).apply { add(photograph(lit = true, foil = true, vivid = 1.5f), pikachu) }.shimmer)
     }
 
     @Test fun `no light when it can't help`() {

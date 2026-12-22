@@ -5,9 +5,14 @@ class OcrLine(
     val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float,
     /** What [FoilMark] says about the mark between set code and language, if they are in this line. */
     val mark: Boolean? = null,
+    /** Whether the card it is on lies upside down. */
+    val turned: Boolean = false,
 ) {
     val middle: Float get() = (top + bottom) / 2
     val height: Float get() = bottom - top
+
+    /** The same line on a card that lies the other way round. */
+    internal fun turnedAround() = OcrLine(text, 1 - right, 1 - bottom, 1 - left, 1 - top, mark, !turned)
 }
 
 /**

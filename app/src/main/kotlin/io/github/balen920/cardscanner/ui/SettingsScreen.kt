@@ -56,7 +56,9 @@ fun SettingsScreen(prefs: Prefs, cards: CardList, onBack: () -> Unit) {
                 Toggle("Vibration", null, prefs.vibration) { prefs.vibration = it }
                 Toggle(
                     "Blink the light to spot foil",
-                    "Only when a card is left lying, and only if nothing else tells. Never while you feed cards quickly.", prefs.blink,
+                    "Only when a card is left lying, and only if nothing else tells. It never blinks while you feed cards quickly. " +
+                        "Keep the light on for that, and strong foil can still show.",
+                    prefs.blink,
                 ) { prefs.blink = it }
                 Toggle("Show measurements", "What the guesses about foil and condition are based on, below each card", prefs.measurements) {
                     prefs.measurements = it

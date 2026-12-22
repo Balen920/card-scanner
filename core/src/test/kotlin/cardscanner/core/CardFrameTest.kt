@@ -45,6 +45,17 @@ class CardFrameTest {
     }
 
     @Test
+    fun `turned around, a card's top is at the bottom of the picture`() {
+        val slanted = CardFrame(floatArrayOf(10f, 20f, 130f, 24f, 140f, 196f, 6f, 190f))
+        val turned = slanted.turned()
+        for ((across, down) in everyCorner + (20f to 70f)) {
+            assertEquals(slanted.x(across, down), turned.x(63 - across, 88 - down), 0.01f)
+            assertEquals(slanted.y(across, down), turned.y(63 - across, 88 - down), 0.01f)
+        }
+        with(turned.bounds) { assertEquals(listOf(6f, 20f, 140f, 196f), listOf(left, top, right, bottom)) }
+    }
+
+    @Test
     fun `finds a card that lies exactly right`() = assertFound(TestCard().photograph(), "straight")
 
     @Test

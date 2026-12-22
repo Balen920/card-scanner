@@ -13,6 +13,7 @@ class Prefs(context: Context) {
     private var sound by mutableStateOf(saved.getBoolean("sounds", true))
     private var buzz by mutableStateOf(saved.getBoolean("vibration", true))
     private var lens by mutableStateOf(saved.getFloat("zoom", 2f))
+    private var lamp by mutableStateOf(saved.getBoolean("light", false))
     private var flash by mutableStateOf(saved.getBoolean("blink", true))
     private var numbers by mutableStateOf(saved.getBoolean("measurements", false))
 
@@ -47,6 +48,14 @@ class Prefs(context: Context) {
         set(value) {
             lens = value
             saved.edit().putFloat("zoom", value).apply()
+        }
+
+    /** Whether the phone's light stays on while scanning. */
+    var light: Boolean
+        get() = lamp
+        set(value) {
+            lamp = value
+            saved.edit().putBoolean("light", value).apply()
         }
 
     /** Whether the phone's light may blink to tell foil from ordinary cards. */

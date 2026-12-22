@@ -16,7 +16,7 @@ class CloseUp private constructor(
     private class Strip(val from: Float, val rows: IntRange)
 
     /** Null for a line that runs across the seam between two parts. */
-    override fun line(text: String, box: Box, mark: Boolean?): OcrLine? {
+    override fun place(text: String, box: Box, mark: Boolean?): OcrLine? {
         val strip = strips.firstOrNull { box.middle in it.rows.first.toFloat()..it.rows.last.toFloat() } ?: return null
         if (box.top < strip.rows.first - scale || box.bottom > strip.rows.last + scale) return null
         fun across(x: Float) = (x / scale - MARGIN) / CardFrame.WIDTH
@@ -33,10 +33,9 @@ class CloseUp private constructor(
         private val PARTS = listOf(-1f to 15f, 43f to 64f, 77f to 89f)
         private const val SEAM = 1f
 
-        /** [upsideDown] is for a card that was put down the wrong way round. */
-        fun of(picture: Picture, frame: CardFrame, upsideDown: Boolean = false): CloseUp {
-            val across = hypot(frame.x(CardFrame.WIDTH, 44f) - frame.x(0f, 44f), frame.y(CardFrame.WIDTH, 44f) - frame.y(0f, 44f))
-            val scale = (LARGER * across / CardFrame.WIDTH).coerceAtMost(LARGEST)
+        fun of(picture: Picture, frame: CardFrame): CloseUp {
+            val wide = hypot(frame.x(CardFrame.WIDTH, 44f) - frame.x(0f, 44f), frame.y(CardFrame.WIDTH, 44f) - frame.y(0f, 44f))
+            val scale = (LARGER * wide / CardFrame.WIDTH).coerceAtMost(LARGEST)
             val width = ((CardFrame.WIDTH + 2 * MARGIN) * scale).toInt() / 2 * 2
             var row = 0
             val strips = PARTS.map { (from, to) ->
@@ -46,10 +45,10 @@ class CloseUp private constructor(
             val pixels = blank(width, height)
             pixels.fill(GRAY, toIndex = width * height) // the seams
             for (strip in strips) for (y in strip.rows) {
-                val down = (strip.from + (y - strip.rows.first + 0.5f) / scale).let { if (upsideDown) CardFrame.HEIGHT - it else it }
+                val down = strip.from + (y - strip.rows.first + 0.5f) / scale
                 for (x in 0 until width) {
-                    val from = ((x + 0.5f) / scale - MARGIN).let { if (upsideDown) CardFrame.WIDTH - it else it }
-                    pixels[y * width + x] = picture.light(frame.x(from, down), frame.y(from, down)).toInt().toByte()
+                    val across = (x + 0.5f) / scale - MARGIN
+                    pixels[y * width + x] = picture.light(frame.x(across, down), frame.y(across, down)).toInt().toByte()
                 }
             }
             return CloseUp(width, height, pixels, scale, strips)

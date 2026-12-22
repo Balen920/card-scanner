@@ -97,6 +97,16 @@ class FinishesTest {
         assertEquals("looks Unlimited", guess(shine(0.2f, 0.2f), "1st Edition", "Unlimited"))
     }
 
+    @Test fun `without other light to compare, stray colors under the text give foil away`() {
+        assertEquals("looks Reverse Holofoil", guess(Look(shimmer = 0.09f), "Normal", "Reverse Holofoil"))
+        assertEquals("looks Reverse Holofoil", guess(Look(shimmer = 0.09f), "Normal", "Holofoil", "Reverse Holofoil"))
+        assertEquals("looks Holofoil", guess(Look(shimmer = 0.09f), "Normal", "Holofoil"))
+        assertEquals("looks Normal", guess(Look(shimmer = 0.05f), "Normal", "Reverse Holofoil"))
+        assertEquals("the comparison knows better", "looks Normal", guess(Look(shine = Shine(0.05f, 0.05f, 0.05f, 0.2f), shimmer = 0.09f), "Normal", "Reverse Holofoil"))
+        val dazzled = Shine(0.05f, 0.05f, text = Float.NaN, light = 0.2f)
+        assertEquals("looks Reverse Holofoil", guess(Look(shine = dazzled, shimmer = 0.09f), "Normal", "Reverse Holofoil"))
+    }
+
     @Test fun `only some cards need a closer look at their shine`() {
         fun open(look: Look, vararg finishes: String) = Finishes.isOpen(prices(*finishes), look)
         assertEquals(true, open(Look(), "Normal", "Foil"))
@@ -105,6 +115,7 @@ class FinishesTest {
         assertEquals(false, open(Look(), "1st Edition", "Unlimited"))
         assertEquals(false, open(Look(mark = false), "Normal", "Foil"))
         assertEquals(false, open(shine(0.05f, 0.05f), "Normal", "Foil"))
+        assertEquals("stray colors are weaker evidence", true, open(Look(shimmer = 0.09f), "Normal", "Reverse Holofoil"))
     }
 }
 

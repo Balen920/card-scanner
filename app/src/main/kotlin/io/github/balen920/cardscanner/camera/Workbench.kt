@@ -103,7 +103,7 @@ class Workbench(
         job.examination.add(picture, outline, frame, text::read) { wear?.let { tolerate(job) { it.get() } } }
         val match = job.examination.match
         if (match?.certain != true && job.take.kind.isCard(match) && !job.photographed) {
-            photos.save(job.photo, picture, frame ?: CardFrame.of(outline))
+            photos.save(job.photo, picture, job.examination.upright(frame ?: CardFrame.of(outline)))
             job.photographed = true
         }
         if (frame != null) job.softness = frame.softness(picture)
@@ -124,6 +124,7 @@ class Workbench(
             look.wear?.let { "wear ${it.points}" },
             look.mark?.let { if (it) "star" else "dot" },
             look.shine?.let { "shine %.3f / %.3f / %.3f, light %.2f".format(it.whole, it.picture, it.text, it.light) },
+            job.examination.shimmer?.let { "stray colors %.3f".format(it) },
             job.trouble?.toString(),
         ).joinToString(", ")
         listener.onFound(job.card, Finding(job.examination.match, look, job.photo), measured)

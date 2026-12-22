@@ -298,14 +298,14 @@ private fun Camera(model: ScanViewModel, modifier: Modifier) {
     }
     Box(modifier.clipToBounds()) {
         CardCamera(
-            model.analyzer, model.light, model.prefs.zoom, onReady = { hasLight = it }, onProblem = { broken = true },
+            model.analyzer, model.prefs.light, model.prefs.zoom, onReady = { hasLight = it }, onProblem = { broken = true },
             Modifier.fillMaxSize(),
         )
         CardOutline(model, Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hasLight) {
-                RoundAction(null, onClick = { model.light = !model.light }) {
-                    if (model.light) {
+                RoundAction(null, onClick = { model.prefs.light = !model.prefs.light }) {
+                    if (model.prefs.light) {
                         Symbol(R.drawable.ic_flashlight_on, "Turn the light off", tint = Palette.Marigold)
                     } else {
                         Symbol(R.drawable.ic_flashlight_off, "Turn the light on", tint = Color.White)

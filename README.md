@@ -12,7 +12,7 @@ It needs Android 8 or newer. To update, do steps 1 and 2 again: a new version in
 
 ## Scan a stack
 
-Fix the phone about 15 cm above the table (a stack of books or a cheap phone stand is enough) and put one card after the other under it, on top of each other or swapping them. You only have to wait for the beep:
+Fix the phone about 15 cm above the table (a stack of books or a cheap phone stand is enough) and put one card after the other under it, on top of each other or swapping them. It doesn't matter if some lie upside down. You only have to wait for the beep:
 
 | Sound | Outline | Meaning |
 | --- | --- | --- |
@@ -38,7 +38,8 @@ Both start at automatic. What the app tells you is a best guess, and says so: "l
 
 1. The card list: most cards are only sold one way.
 2. The mark that Magic prints between set code and language since 2015: a star on foils, a dot on others.
-3. How the card shines. For that, the phone's light blinks once, but only when you leave a card lying for a moment after the beep. While you feed cards quickly it stays dark, and such a card counts as ordinary. You can turn this off in the settings.
+3. How the card shines. For that, the phone's light blinks once, but only when you leave a card lying for a moment after the beep. You can turn this off in the settings.
+4. On Pokémon cards, the colors under the text in the one quick picture. In direct light, foil breaks up into colors that an ordinary card doesn't have there. So **if you feed cards quickly, keep the light on**: the button is on the camera picture. In soft room light most foils look like ordinary cards, and count as such.
 
 **Condition** is measured at the edges of the front, by [TCGplayer's rules](https://help.tcgplayer.com/hc/en-us/articles/26141121045143). The camera can't judge the back, scratches or creases, nor cards without a plain border. Those count as Near Mint until you say otherwise.
 

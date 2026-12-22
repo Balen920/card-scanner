@@ -389,7 +389,7 @@ private class Alignment(private val p: DoubleArray) {
 }
 
 /** Solves [n] equations for every right side in the columns after the first [n]. Null when there isn't a single solution. */
-private fun solve(rows: Array<DoubleArray>, n: Int): List<DoubleArray>? {
+internal fun solve(rows: Array<DoubleArray>, n: Int): List<DoubleArray>? {
     val width = rows[0].size
     for (i in 0 until n) {
         val pivot = (i until n).maxBy { abs(rows[it][i]) }

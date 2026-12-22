@@ -85,7 +85,6 @@ class ScanViewModel(application: Application) : AndroidViewModel(application), C
             chosen = value
             analyzer.switches = value
         }
-    var light by mutableStateOf(false)
 
     /** Waiting for the last cards to be read, to save the batch. */
     var saving by mutableStateOf(false)

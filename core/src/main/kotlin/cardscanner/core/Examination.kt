@@ -12,10 +12,18 @@ class Examination(private val card: Identification, private val switches: Switch
     private var colors: CardColors? = null
     private val shines = ArrayList<Shine>()
 
+    /** How far the colors under its text stray in the picture that shows it best. Null when nobody needs to know. */
+    var shimmer: Float? = null
+        private set
+
     /** The likeliest card, or null when nothing fits. */
     val match: CardMatch? get() = card.match
 
-    val look: Look get() = Look(card.mark, if (shines.isEmpty()) null else Shine.middle(shines), Wear.agreed(wear))
+    val look: Look
+        get() = Look(
+            card.mark, if (shines.isEmpty()) null else Shine.middle(shines), Wear.agreed(wear),
+            shimmer.takeIf { match?.let { Shimmer.counts(it.printing) } == true },
+        )
 
     /** Whether another picture of the same card would help. */
     val wantsMore: Boolean
@@ -37,23 +45,35 @@ class Examination(private val card: Identification, private val switches: Switch
         val place = frame ?: CardFrame.of(outline)
         while (number == 0 || !card.isSure) {
             val attempt = card.next(pictures) ?: break
+            val here = if (attempt.upsideDown) place.turned() else place
             card.read(
                 when {
                     attempt.picture != number -> emptyList() // that one is gone already
-                    attempt.kind == Attempt.Kind.WHOLE -> read(Excerpt.of(picture, place))
-                    else -> read(CloseUp.of(picture, place, upsideDown = attempt.kind == Attempt.Kind.UPSIDE_DOWN))
+                    attempt.closeUp -> read(CloseUp.of(picture, here))
+                    else -> read(Excerpt.of(picture, here))
                 },
             )
         }
         if (switches.condition == null) wear += frame?.let { worn() }
         if (frame == null || !canBeFoil()) return
-        val seen = CardColors.of(picture, frame)
+        val seen = CardColors.of(picture, upright(frame))
+        note(seen)
         colors?.let { compare(it, seen) } ?: run { colors = seen }
     }
 
+    /** The way the card lies in [frame], going by its text. */
+    fun upright(frame: CardFrame): CardFrame = if (card.isUpsideDown) frame.turned() else frame
+
     /** Takes in a picture for which the phone's light was switched on, or off if it was on before. */
     fun addLit(picture: Picture) {
-        colors?.let { compare(it, CardColors.of(picture, it.frame)) }
+        val before = colors ?: return
+        val now = CardColors.of(picture, before.frame)
+        note(now)
+        compare(before, now)
+    }
+
+    private fun note(colors: CardColors) {
+        shimmer = maxOf(shimmer ?: 0f, Shimmer.of(colors) ?: return)
     }
 
     private fun compare(before: CardColors, now: CardColors) {

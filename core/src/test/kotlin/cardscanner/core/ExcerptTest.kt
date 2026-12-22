@@ -24,12 +24,36 @@ class ExcerptTest {
                 val left = (0 until 400).first { left ->
                     (0..40).all { photo.picture.light((left + it).toFloat(), 300f).toInt() == excerpt.at(it, 300 - top) }
                 }
-                val line = excerpt.line("x", Box(x - left - 3, y - top - 3, x - left + 3, y - top + 3), true)
+                val line = excerpt.line("x", Box(x - left - 3, y - top - 3, x - left + 3, y - top + 3), true)!!
                 assertEquals(across / 63, (line.left + line.right) / 2, 0.002f)
                 assertEquals(down / 88, line.middle, 0.002f)
                 assertEquals(true, line.mark)
+                // Upside-down text means that the whole card lies that way round.
+                val turned = excerpt.line("x", Box(x - left - 3, y - top - 3, x - left + 3, y - top + 3), null, turned = true)!!
+                assertEquals(1 - across / 63, (turned.left + turned.right) / 2, 0.002f)
+                assertEquals(1 - down / 88, turned.middle, 0.002f)
+                assertTrue(turned.turned && turned.left < turned.right && turned.top < turned.bottom)
             }
         }
+    }
+
+    @Test
+    fun `turns a card around that lies upside down`() {
+        val photo = TestCard(TestCard.YELLOW).photograph(dx = 2f, dy = -3f, turn = 3f)
+        val upright = Excerpt.of(photo.picture, frame(photo))
+        // The same card, if that were its bottom.
+        val turned = Excerpt.of(photo.picture, frame(photo).turned())
+        assertEquals(upright.width to upright.height, turned.width to turned.height)
+        val size = upright.width * upright.height
+        assertTrue((0 until size step 97).all { upright.pixels[it] == turned.pixels[size - 1 - it] })
+        val box = Box(200f, 150f, 500f, 190f)
+        val here = turned.line("x", box, null)!!
+        val there = with(upright) { line("x", Box(width - box.right, height - box.bottom, width - box.left, height - box.top), null)!! }
+        assertEquals(1 - there.right, here.left, 0.001f)
+        assertEquals(1 - there.bottom, here.top, 0.001f)
+        assertEquals(1 - there.left, here.right, 0.001f)
+        assertEquals(1 - there.top, here.bottom, 0.001f)
+        assertTrue(!here.turned)
     }
 
     private fun Excerpt.at(x: Int, y: Int) = pixels[y * width + x].toInt() and 0xFF

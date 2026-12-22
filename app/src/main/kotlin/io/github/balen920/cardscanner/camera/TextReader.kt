@@ -13,6 +13,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.math.abs
 
 /** Text recognition by ML Kit, which runs on the phone. Not for the main thread: it waits for the result. */
 class TextReader : AutoCloseable {
@@ -30,7 +31,8 @@ class TextReader : AutoCloseable {
         }
         return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
             val box = line.boundingBox ?: return@mapNotNull null
-            page.line(line.text, box.toBox(), mark(line, page))
+            val turned = abs(line.angle) > 135
+            page.line(line.text, box.toBox(), if (turned) null else mark(line, page), turned)
         }
     }
 

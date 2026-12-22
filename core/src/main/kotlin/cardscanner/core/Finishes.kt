@@ -29,13 +29,14 @@ object Finishes {
         val ordinary = pick(prices, foil = false) ?: return null
         if (prices.size == 1) return FinishGuess(ordinary, guessed = false)
         if (look.mark != null) return FinishGuess(pick(prices, look.mark) ?: ordinary, guessed = false)
-        val seen = look.shine?.let { shine ->
-            listOfNotNull(
-                Part.TEXT.takeIf { shine.text > Shine.FOIL },
-                Part.PICTURE.takeIf { shine.picture > Shine.FOIL },
-                Part.ANY.takeIf { listOf(shine.whole, shine.picture, shine.text).any { it > Shine.FOIL } },
-            )
-        }.orEmpty()
+        val shine = look.shine
+        // Comparing two pictures is better evidence than the colors in one.
+        val shimmers = (shine == null || shine.text.isNaN()) && look.shimmer != null && look.shimmer >= Shimmer.FOIL
+        val seen = listOfNotNull(
+            Part.TEXT.takeIf { shimmers || shine != null && shine.text > Shine.FOIL },
+            Part.PICTURE.takeIf { shimmers || shine != null && shine.picture > Shine.FOIL },
+            Part.ANY.takeIf { shine != null && listOf(shine.whole, shine.picture, shine.text).any { it > Shine.FOIL } },
+        )
         val shining = seen.firstNotNullOfOrNull { part -> pick(prices.filter { shines(it.finish) == part }, foil = false) }
         return FinishGuess(shining ?: ordinary, guessed = true)
     }
@@ -62,6 +63,8 @@ class Look(
     val shine: Shine? = null,
     /** Null when it can't be judged. */
     val wear: Wear? = null,
+    /** How far the colors under its text stray, see [Shimmer]. Null when that says nothing about this card. */
+    val shimmer: Float? = null,
 )
 
 class FinishGuess(

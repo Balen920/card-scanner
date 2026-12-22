@@ -14,8 +14,8 @@ design. The anti-goal stays: nothing here may make scanning slow or need a tap.
 - Both are guesses, and say so: "looks Foil", "looks Lightly Played". A tap corrects them.
   What the card itself proves (only sold one way, or a printed foil mark) is not a guess.
 - When a guess can't be made, the card is added as before: ordinary version, Near Mint. That
-  includes the shine of cards that are fed quickly, because the light only blinks for a card that
-  is left lying.
+  includes most foils that are fed quickly in soft light, because the light only blinks for a card
+  that is left lying.
 - If a card turns out to be a foil worth pulling out, it gets the usual sound and color.
 
 ## How foil is recognized
@@ -36,10 +36,20 @@ In this order, stopping at the first answer:
 
    Pokémon's "Reverse Holofoil" shines around the picture and in the text, "Holofoil" in
    the picture, so the two areas are judged separately.
+4. **Stray colors in a single picture**, for cards that are gone before the light can blink. Under its
+   text, a Pokémon card is printed in shades of one color. Take out what changes gradually, and the
+   colors lie on a line. On foil, direct light breaks up into many colors that don't. This needs
+   direct light, so the phone's light should stay on while cards are fed quickly; the app
+   remembers that it was on. Not for Energy cards, which have a picture there, and not yet for
+   Magic and Lorcana, because no photo shows how much foil they have under the text.
 
 Considered and dropped: a trained image classifier (no labeled video to train it on, and it
 would have to learn every new foil pattern), and comparing with a reference picture from the
 internet (needs a connection, and many reference pictures show the foil itself).
+
+Not good enough by themselves, but worth another look once there is real footage of cards being fed:
+black text looks paler on some foils (on others it doesn't, and blur has the same effect), and a foil
+card's border has another brightness than those of ordinary cards on the same table.
 
 ## How condition is guessed
 
@@ -78,11 +88,16 @@ No price adjustment for condition, no grading-company scores, no check of the ba
 - **Shine:** 61 pairs of photos of real cards. Ordinary cards measured at most 0.070, foils at least
   0.111 when the light had changed; the limit is 0.1. There were only three different foil cards
   among them, all Pokémon, and none was a reverse holo or a Lorcana cold foil.
+- **Stray colors:** at most 0.041 on ordinary cards, in photos of 38 real ones and in images of 338
+  Pokémon cards that also exist as reverse holo; at most 0.057 with hard colored shadows, a lamp or
+  a reflection painted across the photos. The limit is 0.065. The one reverse holo photographed in
+  direct light had 0.083. Eight others, in a binder in soft light, looked like ordinary cards.
 - **Condition:** about 140 photos of real cards and backs. Untouched fronts came out as Near Mint, or
   couldn't be judged (artwork up to the edge, cards held in the hand). One card in a green sleeve was
   taken for worn in one of two photos.
 
 ## Known limits
 
-- The light hasn't blinked on a real card yet. Its limits are the likeliest thing to need adjusting.
+- The light hasn't blinked or shone on a real card yet. Its limits are the likeliest thing to need
+  adjusting.
 - Cards in sleeves can't be judged reliably, neither shine nor wear.

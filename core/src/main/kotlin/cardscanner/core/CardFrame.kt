@@ -61,11 +61,16 @@ class CardFrame(private val corners: FloatArray) {
     /** The second of two unknowns, by eliminating the first: p0 s + q0 t = r0 and p1 s + q1 t = r1. */
     private fun solve(p0: Float, p1: Float, q0: Float, q1: Float, r0: Float, r1: Float): Float = (p0 * r1 - p1 * r0) / (p0 * q1 - p1 * q0)
 
+    /** The same card, if its top is at the bottom of the picture. */
+    fun turned(): CardFrame = CardFrame(FloatArray(8) { corners[(it + 4) % 8] })
+
     /** The upright part of the picture that just holds the card. */
     val bounds: Box
-        get() = Box(
-            minOf(corners[0], corners[6]), minOf(corners[1], corners[3]), maxOf(corners[2], corners[4]), maxOf(corners[5], corners[7]),
-        )
+        get() {
+            val xs = corners.filterIndexed { i, _ -> i % 2 == 0 }
+            val ys = corners.filterIndexed { i, _ -> i % 2 == 1 }
+            return Box(xs.min(), ys.min(), xs.max(), ys.max())
+        }
 
     /**
      * How blurred the picture is, in pixels: the edge of a card is a clean step, so whatever makes it

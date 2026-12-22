@@ -49,6 +49,10 @@ class Matcher(private val catalog: Catalog) {
     /** Whether a picture shows exactly the set and number of [printing]. */
     fun shows(printing: Printing, reading: Reading): Boolean = proof(printing, reading) == PROVEN
 
+    /** How well one picture fits [printing]: up to 1 for the name, and up to 1 more for number and set. */
+    fun fit(printing: Printing, reading: Reading): Float =
+        (reading.names.firstOrNull { it.name == printing.name }?.score ?: 0f) + proof(printing, reading).toFloat() / PROVEN
+
     private fun byNumberAlone(readings: List<Reading>): CardMatch? {
         val votes = readings.flatMap(::numbered).groupingBy { it }.eachCount()
         val most = votes.values.maxOrNull() ?: return null
