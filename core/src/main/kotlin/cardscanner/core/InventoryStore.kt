@@ -208,10 +208,11 @@ class InventoryStore(private val db: Db) {
         val now = lines("WHERE saved = 0 AND id = ?", line.rowId).firstOrNull() ?: return@transaction null
         val better = change(now)
         when {
-            better == now -> now
+            better.copy(place = now.place) == now -> now
             now.qty == 1 -> better.also(::write)
             else -> {
-                write(now.copy(qty = now.qty - 1))
+                // The copies lie on top of each other. Without the last one, the line ends one card earlier.
+                write(now.copy(qty = now.qty - 1, place = if (better.place == now.place) now.place - 1 else now.place))
                 better.copy(qty = 1).let { it.copy(rowId = insert(it)) }
             }
         }

@@ -44,6 +44,9 @@ class Intake(private val store: InventoryStore) {
         var line: CardLine? = null
         var unknown: Unknown? = null
 
+        /** Its number in the batch. */
+        var place = 0
+
         /** What it is as far as the camera can tell, or what somebody said it is. */
         var printing: Printing? = null
     }
@@ -123,24 +126,25 @@ class Intake(private val store: InventoryStore) {
         return printing == top && printing != alert.valued
     }
 
-    private fun put(card: Card, match: CardMatch, finding: Finding, place: Int = store.nextPlace()) {
-        card.line = store.add(line(card, match, finding).copy(place = place))
-        card.printing = match.printing
+    private fun put(card: Card, match: CardMatch, finding: Finding) {
         if (card !in pile) pileUp(card)
+        card.line = store.add(line(card, match, finding))
+        card.printing = match.printing
     }
 
     private fun putAside(card: Card, finding: Finding) {
+        pileUp(card)
         val switches = card.switches
         card.unknown = store.add(
             Unknown(
-                0, finding.photo, store.nextPlace(), switches.condition ?: finding.look.wear?.condition ?: Condition.NM,
+                0, finding.photo, card.place, switches.condition ?: finding.look.wear?.condition ?: Condition.NM,
                 conditionGuessed = switches.condition == null, switches.language, switches.foil == true, card.time,
             ),
         )
-        pileUp(card)
     }
 
     private fun pileUp(card: Card) {
+        card.place = store.nextPlace()
         pile += card
         if (pile.size > REMEMBERED) pile.removeFirst()
         alert?.let { if (card.time >= it.given) it.followers++ }
@@ -152,15 +156,13 @@ class Intake(private val store: InventoryStore) {
         val unknown = card.unknown
         if (before != null) {
             val better = line(card, match, finding)
-            card.line = store.correct(before) { now ->
-                better.copy(rowId = now.rowId, qty = now.qty, time = now.time, place = now.place)
-            }
+            card.line = store.correct(before) { now -> better.copy(rowId = now.rowId, qty = now.qty, time = now.time) }
             card.printing = match.printing
             if ((before.cents ?: 0) >= alertCents) return News.NOTHING // that is known already
         } else if (unknown != null) {
             store.remove(unknown)
             card.unknown = null
-            put(card, match, finding, unknown.place)
+            put(card, match, finding)
         }
         return if (isValuable(card, time)) News.VALUABLE else News.NOTHING
     }
@@ -180,7 +182,7 @@ class Intake(private val store: InventoryStore) {
         return CardLine.of(match.printing, finish?.price, card.time).copy(
             finishGuessed = finish?.guessed == true,
             condition = switches.condition ?: finding.look.wear?.condition ?: Condition.NM, conditionGuessed = switches.condition == null,
-            language = switches.language, unsure = !match.certain, photo = finding.photo.takeIf { !match.certain },
+            language = switches.language, unsure = !match.certain, photo = finding.photo.takeIf { !match.certain }, place = card.place,
         )
     }
 

@@ -171,6 +171,17 @@ class IntakeTest {
         assertEquals(listOf("Normal" to 1, "Reverse Holofoil" to 1), store.batch().reversed().map { it.finish to it.qty })
         find(card, pikachu, look = reverse)
         assertEquals("saying it again changes nothing", 2, store.batch().size)
+        assertEquals("both keep their numbers", listOf(1, 2), store.batch().reversed().map { it.place })
+    }
+
+    @Test fun `so does foil that is further down among them`() {
+        val card = take()
+        find(card, pikachu)
+        scan(pikachu); scan(pikachu)
+        find(card, pikachu)
+        assertEquals("nothing new about it", listOf(pikachu to 3), batch())
+        find(card, pikachu, look = reverse)
+        assertEquals(listOf(listOf("Reverse Holofoil", 1, 1), listOf("Normal", 2, 3)), store.batch().reversed().map { listOf(it.finish, it.qty, it.place) })
     }
 
     @Test fun `a better picture settles the printing`() {
