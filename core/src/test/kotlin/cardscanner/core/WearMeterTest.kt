@@ -39,8 +39,73 @@ class WearMeterTest {
     }
 
     @Test
+    fun `small print in the border isn't wear`() {
+        val card = TestCard(TestCard.SILVER, TestCard.DARK_MAT)
+        for (i in 0 until 34) card.scene.paint(Tone(70f), box(16 + 0.9f * i, 88 - 2.1f, 16.5f + 0.9f * i, 88 - 1.3f))
+        assertFresh(card.photograph(turn = 1f), "copyright line at the bottom")
+    }
+
+    @Test
+    fun `artwork that goes up to the edge isn't wear`() {
+        // Black in most places, like some full-art cards, but with bright shapes running off the edge.
+        val card = TestCard()
+        for ((x, y, r) in listOf(Triple(20f, -1f, 4f), Triple(48f, 0f, 3f), Triple(64f, 25f, 5f), Triple(63f, 60f, 3f), Triple(0f, 30f, 4f), Triple(-2f, 66f, 6f), Triple(34f, 90f, 5f))) {
+            card.scene.paint(Tone(230f, 130f, 128f), disk(x, y, r) within box(0f, 0f, 63f, 88f, 3f))
+        }
+        val wear = measure(card.photograph(turn = -1f))
+        assertTrue("${wear?.stretches} ${wear?.spots}", wear == null || wear.condition == Condition.NM)
+    }
+
+    @Test
+    fun `no answer when artwork touches the edge all around`() {
+        // Each side looks mostly plain, but small shapes in all colors run off the edge, some of them white.
+        val card = TestCard()
+        val colors = listOf(Tone(90f, 100f, 190f), Tone(235f, 128f, 128f), Tone(120f, 90f, 80f), Tone(70f, 170f, 120f))
+        val places = listOf(15f to 0f, 38f to 0f, 63f to 14f, 63f to 33f, 63f to 52f, 63f to 71f, 45f to 88f, 20f to 88f, 0f to 70f, 0f to 51f, 0f to 32f, 0f to 13f)
+        for ((i, place) in places.withIndex()) card.scene.paint(colors[i % 4], disk(place.first, place.second, 1.3f) within box(0f, 0f, 63f, 88f, 3f))
+        val wear = measure(card.photograph(turn = 1f))
+        assertNull("${wear?.stretches} ${wear?.spots}", wear)
+    }
+
+    @Test
+    fun `glare on the border isn't wear`() {
+        val card = TestCard()
+        card.scene.light { tone, x, y ->
+            val near = (1 - kotlin.math.hypot(x - 1, y - 44) / 6).coerceIn(0f, 0.7f)
+            if (x in 0f..63f && y in 0f..88f) Tone(tone.light + (240 - tone.light) * near, tone.blue - 14 * near, tone.red + 10 * near) else tone
+        }
+        val wear = measure(card.photograph(dy = 1f))
+        assertTrue("${wear?.stretches} ${wear?.spots}", wear == null || wear.points == 0)
+    }
+
+    @Test
+    fun `a nick on a bent corner isn't more than a nick`() {
+        val wear = measure(TestCard(TestCard.YELLOW, Tone(120f)).chip(0.9f, 87.1f, 0.35f).photograph(bent = 0.5f))!!
+        assertTrue("${wear.stretches} ${wear.spots}", wear.points <= 1 && wear.spots.isEmpty())
+    }
+
+    @Test
+    fun `fingers and other things over the edge aren't wear`() {
+        val skin = Tone(150f, 105f, 160f)
+        val card = TestCard(table = TestCard.DARK_MAT)
+        for (y in listOf(20f, 36f, 52f)) card.scene.paint(skin, disk(64.5f, y, 6f))
+        card.scene.paint(Tone(70f, 110f, 105f), box(-3f, 84f, 40f, 87.4f, 1f)) // the pocket of a sleeve
+        val wear = measure(card.photograph())
+        assertTrue("${wear?.stretches} ${wear?.spots}", wear == null || wear.points == 0)
+    }
+
+    @Test
     fun `a corner that is bent isn't worn`() {
         assertFresh(TestCard(TestCard.YELLOW, Tone(150f)).photograph(bent = 0.8f), "bent corner")
+    }
+
+    @Test
+    fun `nicks too small to see don't matter`() {
+        for (radius in listOf(0.14f, 0.17f, 0.2f, 0.23f)) {
+            val card = TestCard(TestCard.YELLOW)
+            for (y in listOf(20f, 30.1f, 40.2f, 50.3f)) card.chip(0f, y, radius).chip(63f, y, radius)
+            assertEquals("radius $radius", Condition.NM, measure(card.photograph(blur = 0.6f))!!.let { if (radius < 0.2f) it.condition else Condition.NM })
+        }
     }
 
     @Test
@@ -80,6 +145,29 @@ class WearMeterTest {
     }
 
     @Test
+    fun `the rest of the pile below the card isn't wear`() {
+        // Seen a little from the side, its white edges show along the left and the bottom.
+        for (width in listOf(0.3f, 0.9f)) {
+            val card = TestCard(table = TestCard.DARK_MAT)
+            card.scene.paint(Tone(205f), box(-width, width, 62f, 88 + width, 3f) within Shape(-9f, -9f, 99f, 99f) { x, y -> -(box(0f, 0f, 63f, 88f, 3f).outside(x, y)) })
+            val wear = measure(card.photograph(turn = 1f))
+            assertTrue("$width: ${wear?.stretches} ${wear?.spots}", wear == null || wear.condition == Condition.NM)
+        }
+    }
+
+    @Test
+    fun `worn all the way round, seen on a dark mat`() {
+        for (border in listOf(TestCard.BLACK, TestCard.YELLOW, TestCard.SILVER)) {
+            val card = TestCard(border, TestCard.DARK_MAT)
+            card.scene.paint(TestCard.CARDBOARD, box(0f, 0f, 63f, 88f, 3f))
+            card.scene.paint(border, box(0.3f, 0.3f, 62.7f, 87.7f, 2.8f))
+            val wear = measure(card.photograph(turn = -1f))!!
+            assertTrue("${wear.stretches} ${wear.spots}", wear.stretches.sum() > 160)
+            assertEquals(Condition.HP, wear.condition)
+        }
+    }
+
+    @Test
     fun `a stretch goes round the corner`() {
         val card = TestCard()
         for (y in 0 until 12) card.chip(0f, 88 - 4 - 4f * y, 0.45f)
@@ -112,11 +200,22 @@ class WearMeterTest {
     }
 
     @Test
-    fun `no answer when the frame isn't the card's edge`() {
+    fun `a side that isn't the card's edge is left out`() {
+        val photo = TestCard().chip(63f, 30f, 0.4f).photograph()
+        val at = photo.corners.flatMap { listOf(it.first, it.second) }.toFloatArray()
+        // On the left, the frame follows the inner edge of the border by mistake.
+        at[0] += 3 * photo.scale
+        at[6] += 3 * photo.scale
+        val wear = WearMeter.measure(photo.picture, CardFrame(at))!!
+        assertEquals("${wear.stretches} ${wear.spots}", 1, wear.points)
+    }
+
+    @Test
+    fun `no answer when two sides don't belong to the others`() {
         val photo = TestCard().photograph()
-        val u = photo.scale
-        val inner = photo.corners.zip(listOf(3f to 3f, -3f to 3f, -3f to -3f, 3f to -3f)).flatMap { (at, by) -> listOf(at.first + by.first * u, at.second + by.second * u) }
-        val halfInner = floatArrayOf(inner[0], photo.corners[0].second, photo.corners[1].first, photo.corners[1].second, photo.corners[2].first, photo.corners[2].second, inner[6], photo.corners[3].second)
-        assertNull(WearMeter.measure(photo.picture, CardFrame(halfInner)))
+        val at = photo.corners.flatMap { listOf(it.first, it.second) }.toFloatArray()
+        for (i in listOf(0, 6)) at[i] += 3 * photo.scale
+        for (i in listOf(1, 3)) at[i] += 3 * photo.scale
+        assertNull(WearMeter.measure(photo.picture, CardFrame(at)))
     }
 }

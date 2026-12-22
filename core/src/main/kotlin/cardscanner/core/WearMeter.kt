@@ -85,12 +85,27 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         }
     }
 
-    private val borderHere = typical(0.7f, 1.4f)
+    private val borderHere = typical(0.7f, 1.0f)
     private val border = smooth(borderHere, 5f)
     private val table = smooth(typical(-1.25f, -0.6f), 2.5f)
 
+    /** The color most of the border has on this side of the card, for each place. */
+    private val usual = FloatArray(3 * count).also { usual ->
+        for ((i, part) in parts.withIndex()) {
+            // A corner belongs half to the side before it and half to the one after.
+            val middle = part.places.first + part.places.count() / 2
+            for (place in part.places) {
+                val side = if (!part.corner) part else parts[if (place < middle) i - 1 else (i + 1) % parts.size]
+                for (channel in 0 until 3) usual[3 * place + channel] = if (place > part.places.first && (!part.corner || place != middle)) usual[3 * place - 3 + channel] else median(side.places.map { borderHere[3 * it + channel] })
+            }
+        }
+    }
+
     /** How far in from the ideal outline the border begins, in millimeters; NaN where that can't be told. */
     private val begins = FloatArray(count) { Float.NaN }
+
+    /** How wide the strip of bare cardboard is that can be seen along the edge, if any. */
+    private val strips = FloatArray(count)
 
     fun wear(): Wear? {
         if (!locateBorder()) return null
@@ -100,15 +115,25 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         return judge(receded)
     }
 
+    /** How bright white is in this picture. Bare cardboard along the edge may be the only white there is. */
+    private val white: Float by lazy {
+        fun bright(share: Float, light: FloatArray) = light.apply { sort() }[(light.size * share).toInt()]
+        maxOf(
+            bright(0.95f, FloatArray(40 * 40) { picture.light((it % 40 + 0.5f) / 40 * picture.width, (it / 40 + 0.5f) / 40 * picture.height) }),
+            bright(0.99f, FloatArray(count * DEPTHS / 7) { tones[3 * 7 * it] }),
+        )
+    }
+
     // --- Where the border begins ------------------------------------------------------------------
 
     private fun locateBorder(): Boolean {
         val softness = ArrayList<Float>(count)
+        val strange = BooleanArray(count)
         for (place in 0 until count) {
             val contrast = apart(border, 3 * place, table, 3 * place)
             if (contrast < LEAST_CONTRAST) continue
-            if (apart(borderHere, 3 * place, border, 3 * place) > UNEVEN) {
-                if (cardboard(place)) begins[place] = DEEPEST
+            if (apart(borderHere, 3 * place, border, 3 * place) > UNEVEN || hueApart(usual, 3 * place, border, 3 * place) > OTHER_BORDER) {
+                strange[place] = true
                 continue
             }
             // From inside the border outward, to the first place that isn't border anymore.
@@ -132,14 +157,31 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         }
         if (softness.size < MUST_SEE * count) return false
         softness.sort()
-        return softness[softness.size / 2] <= SOFTEST && sameBorderAllAround()
+        return softness[softness.size / 2] <= SOFTEST && explain(strange) && leaveOutOtherSides()
+    }
+
+    /** Finds out what is there in place of the border. False when there is too much of it, because then that is artwork or a hand. */
+    private fun explain(strange: BooleanArray): Boolean {
+        val cardboard = BooleanArray(count) { strange[it] && isCardboard(it) }
+        for (run in runs(cardboard, 0)) {
+            // Bare cardboard begins and ends sharply. Glare comes and goes.
+            val sharp = listOf(run.first() - 3, run.last() + 3).map { (it + count) % count }.all { cardboard[it] || whiteness(borderHere, it, it) < 0.25f }
+            if (sharp) for (place in run) begins[place] = DEEPEST
+        }
+        return runs(strange, 0).count { run -> run.size > 1 && run.all { begins[it].isNaN() } } <= MOST_OTHERS
     }
 
     /** Whether there is only cardboard left where the border should be. */
-    private fun cardboard(place: Int): Boolean {
-        val light = borderHere[3 * place]
-        val colorless = abs(borderHere[3 * place + 1] - 128) < 16 && abs(borderHere[3 * place + 2] - 128) < 16
-        return colorless && light > 140 && light > border[3 * place] + 20
+    private fun isCardboard(place: Int): Boolean = whiteness(borderHere, place, place) > 0.5f && colorless(borderHere, place, place)
+
+    /** How bright a color is, from 0 for the border at that [place] to 1 for white. */
+    private fun whiteness(colors: FloatArray, i: Int, place: Int): Float =
+        (colors[3 * i] - usual[3 * place]) / maxOf(white - usual[3 * place], 1f)
+
+    /** Without a color of its own. In small spots, some of the border's color is mixed in. */
+    private fun colorless(colors: FloatArray, i: Int, place: Int): Boolean {
+        fun color(from: FloatArray, at: Int) = maxOf(abs(from[at + 1] - 128), abs(from[at + 2] - 128))
+        return color(colors, 3 * i) < maxOf(18f, color(usual, 3 * place) / 2)
     }
 
     /** The exact depth between two steps at which the color is [goal] of the way to that of the table. */
@@ -148,12 +190,23 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         return OUTSIDE + (step + share) * STEP
     }
 
-    /** Otherwise one of the sides isn't the edge of the card, or the artwork goes up to the edge. */
-    private fun sameBorderAllAround(): Boolean {
-        val sides = parts.filterNot { it.corner }.map { part ->
-            FloatArray(3) { channel -> median(part.places.map { border[3 * it + channel] }) }
+    /**
+     * Keeps only sides with a plain border of the same color as the others. Where it looks different,
+     * the frame may have caught another line or a shadow; where it changes along the side, that is
+     * artwork. False when fewer than three sides are left.
+     */
+    private fun leaveOutOtherSides(): Boolean {
+        val sides = parts.filterNot { it.corner }
+        val colors = sides.map { side ->
+            val color = FloatArray(3) { channel -> median(side.places.map { borderHere[3 * it + channel] }) }
+            val plain = side.places.count { hueApart(color, 0, borderHere, 3 * it) < OTHER_BORDER }
+            if (plain < PLAIN * side.places.count()) null else color
         }
-        return sides.all { one -> sides.all { other -> hueApart(one, other) < OTHER_BORDER } }
+        fun alike(one: FloatArray?, other: FloatArray?) = one != null && other != null && hueApart(one, 0, other, 0) < OTHER_BORDER
+        val same = colors.map { one -> colors.map { alike(one, it) } }.maxBy { agree -> agree.count { it } }
+        if (same.count { it } < 3) return false
+        for ((side, kept) in sides.zip(same)) if (!kept) for (place in side.places) begins[place] = Float.NaN
+        return true
     }
 
     // --- How far it has receded ---------------------------------------------------------------------
@@ -186,7 +239,34 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
             val turn = turn(corner, place)
             receded[place] = begins[place] - (shift(i, turn) ?: continue) - rounder * (cos(turn) + sin(turn) - 1).toFloat()
         }
+        addStrips(receded)
         return receded
+    }
+
+    /** On a dark table, the bare cardboard itself can be seen. That also tells when an edge is worn evenly. */
+    private fun addStrips(receded: FloatArray) {
+        val seen = FloatArray(count, ::strip)
+        val lined = parts.filterNot { it.corner }.map { side -> side.places.count { seen[it] > WORN_SIDE } > 0.7f * side.places.count() }
+        // The rest of a pile below the card can look the same along one side or two, but never along opposite ones.
+        val pile = List(4) { lined[it] && !lined[(it + 2) % 4] }
+        for ((i, part) in parts.withIndex()) {
+            if (pile[i / 2] || part.corner && pile[(i / 2 + 1) % 4]) continue
+            for (place in part.places) {
+                strips[place] = seen[place]
+                if (seen[place] > 0 && !(receded[place] > seen[place])) receded[place] = seen[place]
+            }
+        }
+    }
+
+    /** How wide the strip of bare cardboard between table and border is. Zero where there is none or it can't be told. */
+    private fun strip(place: Int): Float {
+        val other = maxOf(table[3 * place], usual[3 * place])
+        if (begins[place].isNaN() || white - other < LEAST_CONTRAST) return 0f
+        fun shows(step: Int) = tones[3 * (place * DEPTHS + step)] > (other + white) / 2 && colorless(tones, place * DEPTHS + step, place)
+        val first = ((begins[place] - OUTSIDE) / STEP).toInt().coerceAtMost(DEPTHS - 1)
+        val inner = (first downTo maxOf(first - 3, 0)).firstOrNull(::shows) ?: return 0f
+        val outer = (inner downTo 0).firstOrNull { !shows(it) } ?: return 0f // no strip, but something white next to the card
+        return begins[place] - (OUTSIDE + (outer + 0.5f) * STEP)
     }
 
     private fun along(side: Part, place: Int) = 2f * (place - side.places.first) / (side.places.count() - 1) - 1
@@ -199,7 +279,7 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
     /** The curve through the outermost parts of a side, since wear only ever takes something away. Null when it is too ragged. */
     private fun edge(side: Part): Edge? {
         val known = side.places.filter { !begins[it].isNaN() }
-        if (known.size < 0.6f * side.places.count()) return null
+        if (known.size < MUST_SEE_OF_SIDE * side.places.count()) return null
         var edge = Edge(median(known.map { begins[it] }), 0f, 0f)
         var noise = 0f
         repeat(12) { round ->
@@ -234,43 +314,85 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
 
     // --- What that means ----------------------------------------------------------------------------
 
-    private fun judge(receded: FloatArray): Wear {
-        val worn = BooleanArray(count)
-        for (part in parts) for (place in part.places) worn[place] = receded[place] > if (part.corner) WORN_CORNER else WORN_SIDE
-        // A single place is more likely noise.
-        val sure = BooleanArray(count) { worn[it] && (worn[(it + 1) % count] || worn[(it + count - 1) % count]) }
-        for (run in runs(sure, UNSURE)) if (isBent(run, receded)) for (place in run) sure[place] = false
+    private fun judge(receded: FloatArray): Wear? {
+        val limit = FloatArray(count)
+        for (part in parts) for (place in part.places) limit[place] = if (part.corner) WORN_CORNER else WORN_SIDE
+        val short = BooleanArray(count) { receded[it] > limit[it] }
+        val bare = BooleanArray(count) { short[it] && showsCardboard(it) }
+        val depth = FloatArray(count) { if (bare[it]) receded[it] else 0f }
+        var covered = 0
+        for (run in runs(short, UNSURE)) {
+            val whole = run.filter { place -> around(place, 1).none { bare[it] } }
+            when {
+                // The card doesn't lie flat there. Nothing is missing unless something white shows that isn't the table.
+                isGentle(run, receded) -> if (run.count(::whiterThanTable) < 0.3f * run.size) for (place in run) bare[place] = false
+                run.none { bare[it] } -> covered += run.size
+                // Nicks in an edge that doesn't lie flat.
+                whole.isNotEmpty() && 2 * whole.size >= run.size && isGentle(whole, receded) -> for (place in run) if (bare[place]) depth[place] -= bend(place, whole, receded)
+            }
+        }
+        // Something is lying over the edge, so there is no telling what is below it.
+        if (covered > MOST_COVERED * count) return null
 
+        // Glare hides the border. Where it ends, it looks like wear.
+        for (place in 0 until count) {
+            if (!begins[place].isNaN() || around(place, UNSURE).any { begins[it] == DEEPEST }) continue
+            for (near in around(place, NEXT_TO_GLARE)) bare[near] = false
+        }
+
+        for (place in 0 until count) if (!bare[place]) depth[place] = 0f
+        // A single place is more likely noise.
+        val worn = BooleanArray(count) { place -> depth[place] > limit[place] && around(place, 1).any { it != place && depth[it] > limit[it] } }
         val deep = BooleanArray(count)
         val spots = ArrayList<Float>()
-        for (run in runs(sure, UNSURE)) {
-            if (run.none { receded[it] > Wear.EDGE }) continue
-            spots += run.sumOf { place -> receded[place].let { if (it.isNaN()) 0.0 else it.toDouble() } }.toFloat() * SPACING
+        for (run in runs(worn, UNSURE)) {
+            if (run.none { depth[it] > Wear.EDGE }) continue
+            spots += run.sumOf { depth[it].toDouble() }.toFloat() * SPACING
             for (place in run) deep[place] = true
         }
         // A deeper spot belongs to the stretch it is in, but isn't one by itself.
         val gap = (Wear.GAP / SPACING).roundToInt()
-        val stretches = runs(sure, gap).filter { run -> run.any { sure[it] && !deep[it] } }
+        val stretches = runs(worn, gap).filter { run -> run.any { worn[it] && !deep[it] } }
         return Wear(stretches.map { it.size * SPACING }, spots)
     }
 
-    /**
-     * A corner that doesn't lie flat seems to be cut off, too. But then the edge turns away gently,
-     * and there is no white cardboard in the gap, only table.
-     */
-    private fun isBent(run: List<Int>, receded: FloatArray): Boolean {
-        val whole = (-4..run.size + 3).map { receded[(run.first() + it + count) % count] }
-        if ((4 until whole.size).any { !(abs(whole[it] - whole[it - 4]) < ABRUPT) }) return false // or unknown
-        return run.count(::whiterThanTable) < 0.3f * run.size
+    private fun around(place: Int, reach: Int) = (-reach..reach).map { (place + it + count) % count }
+
+    /** How far off the edge itself is at a nick, going by the [whole] places on either side of it. */
+    private fun bend(place: Int, whole: List<Int>, receded: FloatArray): Float {
+        fun away(other: Int) = (other - place + count + count / 2) % count - count / 2
+        val before = whole.filter { away(it) < 0 }
+        val after = whole.filter { away(it) > 0 }
+        // Two on each side, a millimeter apart, and the curve through them.
+        val known = listOfNotNull(
+            before.lastOrNull(), before.lastOrNull { away(it) <= away(before.last()) - 4 },
+            after.firstOrNull(), after.firstOrNull { away(it) >= away(after.first()) + 4 },
+        )
+        if (before.isEmpty() || after.isEmpty()) return known.firstOrNull()?.let { receded[it] } ?: 0f
+        return known.sumOf { one ->
+            known.fold(receded[one].toDouble()) { value, other -> if (other == one) value else value * away(other) / (away(other) - away(one)) }
+        }.toFloat()
     }
 
-    /** Whether something brighter than the table lies between the border and the ideal outline. */
-    private fun whiterThanTable(place: Int): Boolean {
-        val last = ((begins[place] - OUTSIDE) / STEP).toInt().coerceIn(0, DEPTHS - 1)
+    /** Whether white cardboard lies bare between the border and the ideal outline, or could: on a white table that can't be told. */
+    private fun showsCardboard(place: Int): Boolean = strips[place] > 0 || !begins[place].isNaN() && gap(place).any { whiteness(tones, it, place) > 0.5f && colorless(tones, it, place) }
+
+    private fun whiterThanTable(place: Int): Boolean =
+        strips[place] > 0 || !begins[place].isNaN() && gap(place).any { tones[3 * it] > table[3 * place] + 15 && colorless(tones, it, place) }
+
+    /** Where the colors between the ideal outline and the beginning of the border are. */
+    private fun gap(place: Int): IntRange {
         val first = (-OUTSIDE / STEP).toInt()
-        return (first..last).any { step ->
-            val at = 3 * (place * DEPTHS + step)
-            tones[at] > table[3 * place] + 15 && abs(tones[at + 1] - 128) < 16 && abs(tones[at + 2] - 128) < 16
+        val last = ((begins[place] - OUTSIDE) / STEP).toInt().coerceIn(first, DEPTHS - 1)
+        return place * DEPTHS + first..place * DEPTHS + last
+    }
+
+    /** Whether the edge turns away and back without a sudden step. Worn edges are ragged. */
+    private fun isGentle(places: List<Int>, receded: FloatArray): Boolean {
+        val whole = (4 downTo 1).map { (places.first() - it + count) % count } + places + (1..4).map { (places.last() + it) % count }
+        return (4 until whole.size).all { i ->
+            val steps = (whole[i] - whole[i - 4] + count) % count
+            abs(receded[whole[i]] - receded[whole[i - 4]]) < ABRUPT * maxOf(steps / 4f, 1f) // false where unknown
         }
     }
 
@@ -329,10 +451,10 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
     }
 
     /** Like [apart], but light may fall unevenly. */
-    private fun hueApart(one: FloatArray, other: FloatArray): Float {
-        val light = 0.4f * (one[0] - other[0])
-        val blue = one[1] - other[1]
-        val red = one[2] - other[2]
+    private fun hueApart(one: FloatArray, i: Int, other: FloatArray, j: Int): Float {
+        val light = 0.4f * (one[i] - other[j])
+        val blue = one[i + 1] - other[j + 1]
+        val red = one[i + 2] - other[j + 2]
         return sqrt(light * light + 2 * (blue * blue + red * red))
     }
 
@@ -343,19 +465,24 @@ private class Rim(private val picture: Picture, private val frame: CardFrame) {
         const val CORNER = 3f          // radius of a card's corners
         const val OUTSIDE = -1.3f      // the first depth that is looked at
         const val STEP = 1 / 16f
-        const val DEPTHS = 46
-        const val INNERMOST = 42       // about 1.3 mm in: border on every card that has one
-        const val DEEPEST = 1.5f       // what counts for a spot that goes even further in
+        const val DEPTHS = 38
+        const val INNERMOST = 37       // a millimeter in: border on every card that has one, and nothing printed on it
+        const val DEEPEST = 1.3f       // what counts for a spot that goes even further in
         const val UNSURE = 2           // places that may be missing within one spot
         const val STRIDE = 4
 
         const val LEAST_CONTRAST = 24f // between border and table
         const val UNEVEN = 24f
         const val OTHER_BORDER = 40f
+        const val PLAIN = 0.85f
         const val SOFTEST = 0.2f       // millimeters, for the middle part of the way from border to table
         const val MUST_SEE = 0.6f      // of the whole edge
+        const val MUST_SEE_OF_SIDE = 0.75f
         const val RAGGED = 0.12f
 
+        const val MOST_OTHERS = 5      // spots that are neither border nor wear
+        const val MOST_COVERED = 0.06f // of the whole edge
+        const val NEXT_TO_GLARE = 5    // places
         const val ABRUPT = 0.17f       // change of depth within a millimeter
         const val WORN_SIDE = 0.14f
         const val WORN_CORNER = 0.2f
