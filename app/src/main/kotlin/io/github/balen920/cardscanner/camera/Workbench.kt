@@ -17,6 +17,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -140,9 +141,13 @@ class Workbench(
 
     private fun work(task: () -> Unit) {
         waiting.incrementAndGet()
-        worker.execute {
-            task()
-            waiting.decrementAndGet()
+        try {
+            worker.execute {
+                task()
+                waiting.decrementAndGet()
+            }
+        } catch (_: RejectedExecutionException) {
+            // The camera had one more picture after everything was closed.
         }
     }
 

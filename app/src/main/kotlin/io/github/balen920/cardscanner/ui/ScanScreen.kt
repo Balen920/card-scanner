@@ -148,7 +148,7 @@ fun ScanScreen(model: ScanViewModel, onInventory: () -> Unit, onSettings: () -> 
                     }
                     BottomBar(
                         model, onFind = { sheet = Sheet.Find },
-                        onSave = { if (doubts.any { it.place > 0 }) confirming = true else model.save() },
+                        onSave = { if (model.batch.any { it.unsure } || model.unknowns.any { it.place > 0 }) confirming = true else model.save() },
                     )
                 }
             }
@@ -157,7 +157,8 @@ fun ScanScreen(model: ScanViewModel, onInventory: () -> Unit, onSettings: () -> 
 
     sheet?.let { open ->
         // While going through the review pile, the next card follows by itself.
-        val next = if (reviewing) doubts.getOrNull(doubts.indexOfFirst { it.sheet == open } + 1)?.sheet else null
+        val at = doubts.indexOfFirst { it.sheet == open }
+        val next = if (reviewing && at >= 0) doubts.getOrNull(at + 1)?.sheet else null
         OpenSheet(model, open, list.catalog, onDone = { sheet = next }, onDismiss = { sheet = null })
     }
     if (discarding) {

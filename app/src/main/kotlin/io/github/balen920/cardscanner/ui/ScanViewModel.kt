@@ -176,7 +176,10 @@ class ScanViewModel(application: Application) : AndroidViewModel(application), C
     }
 
     /** Adds a card that was looked up by name. */
-    fun add(printing: Printing) = byHand { it.add(printing, switches, System.currentTimeMillis()) }
+    fun add(printing: Printing) {
+        val now = switches
+        byHand { it.add(printing, now, System.currentTimeMillis()) }
+    }
 
     /** Puts back what was just removed, or else takes back the last card. */
     fun undo() {

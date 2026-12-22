@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -75,8 +76,10 @@ fun CardSheet(
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             if (photo != null) {
                 item(key = "photo") {
+                    var large by remember(photo) { mutableStateOf(false) } // large enough to read the small print
+                    val size = if (large) Modifier.fillMaxWidth().padding(horizontal = 16.dp).aspectRatio(63f / 88) else Modifier.width(186.dp).height(260.dp)
                     Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
-                        CardPhoto(photo, Modifier.width(186.dp).height(260.dp))
+                        CardPhoto(photo, size.clickable(onClickLabel = if (large) "Make it smaller" else "Make it larger") { large = !large })
                     }
                 }
             }
