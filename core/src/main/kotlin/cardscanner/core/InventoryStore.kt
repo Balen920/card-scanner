@@ -170,8 +170,8 @@ class InventoryStore(private val db: Db) {
 
     /** Adds a card to the batch. The same card twice in a row becomes one line with two copies. */
     fun add(line: CardLine): CardLine = db.transaction {
-        val last = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
-        if (last != null && last.key() == line.key() && last.doubts() == line.doubts() && last.photo == null && line.photo == null) {
+        val last = lines("WHERE saved = 0 ORDER BY place DESC, id DESC LIMIT 1").firstOrNull()
+        if (last != null && last.place <= line.place && last.isLike(line)) {
             last.copy(qty = last.qty + line.qty, time = line.time, place = line.place).also(::write)
         } else {
             line.copy(rowId = insert(line))
@@ -184,13 +184,13 @@ class InventoryStore(private val db: Db) {
     ) { it.int(0) }.single()
 
     /** The current batch, newest first. */
-    fun batch(): List<CardLine> = lines("WHERE saved = 0 ORDER BY id DESC")
+    fun batch(): List<CardLine> = lines("WHERE saved = 0 ORDER BY place DESC, id DESC")
 
     fun batchTotals(): Totals = totals("WHERE saved = 0")
 
     /** Takes back the card that was scanned last, whether it was recognized or not. */
     fun undo(): Unit = db.transaction {
-        val line = lines("WHERE saved = 0 ORDER BY id DESC LIMIT 1").firstOrNull()
+        val line = lines("WHERE saved = 0 ORDER BY place DESC, id DESC LIMIT 1").firstOrNull()
         val card = unknowns().firstOrNull { it.place > 0 }
         when {
             card != null && card.place > (line?.place ?: 0) -> remove(card)
@@ -372,9 +372,10 @@ class InventoryStore(private val db: Db) {
     /** Makes many changes much faster by writing them together. */
     fun <T> inOneGo(block: () -> T): T = db.transaction(block)
 
-    private fun CardLine.key() = listOf(cardId, finish, condition, language)
+    /** Whether both can be one line. */
+    private fun CardLine.isLike(other: CardLine) = photo == null && other.photo == null && traits() == other.traits()
 
-    private fun CardLine.doubts() = listOf(unsure, finishGuessed, conditionGuessed)
+    private fun CardLine.traits() = listOf(cardId, finish, condition, language, unsure, finishGuessed, conditionGuessed)
 
     private fun lines(rest: String, vararg args: Any?): List<CardLine> =
         db.query("SELECT id, $COLUMNS FROM line $rest", *args) { row ->

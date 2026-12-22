@@ -183,6 +183,13 @@ class Intake(private val store: InventoryStore) {
         }
     }
 
+    /** Adds a card that somebody looked up by name. It counts as put down now. */
+    fun add(printing: Printing, switches: Switches, time: Long) {
+        val card = Card(BY_HAND, Take.Kind.NEW, switches, time)
+        put(card, CardMatch(printing, certain = true, nameScore = 1f, sightings = 1), Finding(null))
+        card.line = null
+    }
+
     fun update(line: CardLine) {
         release(line)
         store.update(line)
@@ -227,6 +234,8 @@ class Intake(private val store: InventoryStore) {
     }
 
     private companion object {
+        const val BY_HAND = -1L
+
         /** A name this well read can't come from anything but a card. */
         const val CLEAR_NAME = 0.9f
 

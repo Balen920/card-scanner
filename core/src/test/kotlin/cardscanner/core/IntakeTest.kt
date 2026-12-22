@@ -178,6 +178,27 @@ class IntakeTest {
         assertEquals("it keeps its number", 1, store.batch().single { it.cardId == slickshot }.place)
     }
 
+    @Test fun `a card that is recognized late takes its place among the others`() {
+        val card = take()
+        find(card, null)
+        scan(copter); scan(forest)
+        find(card, forest)
+        assertEquals("not merged with the copy on top", listOf(forest to 1, copter to 1, forest to 1), batch())
+        intake.undo()
+        assertEquals("undo takes the one that was put down last", listOf(forest to 1, copter to 1), batch())
+        scan(bolt)
+        assertEquals(3, line().place)
+    }
+
+    @Test fun `a card can be added by hand`() {
+        scan(copter)
+        intake.add(SampleCards.catalog.printing(forest)!!, Switches(condition = Condition.LP, language = "Italian"), time)
+        assertEquals(listOf(forest, 2, Condition.LP, false, "Italian", false), line().let { listOf(it.cardId, it.place, it.condition, it.conditionGuessed, it.language, it.unsure) })
+        scan(bolt)
+        intake.undo(); intake.undo()
+        assertEquals(listOf(copter to 1), batch())
+    }
+
     @Test fun `a line that somebody changed is left alone`() {
         val card = take()
         find(card, bolt, certain = false)
