@@ -50,7 +50,62 @@ class FinishesTest {
         assertEquals("Normal", closest("Holofoil", "Normal", "Reverse Holofoil"))
     }
 
-    @Test fun `a card without any finish`() = assertNull(Finishes.pick(emptyList(), false))
+    @Test fun `a card without any finish`() {
+        assertNull(Finishes.pick(emptyList(), false))
+        assertNull(Finishes.guess(emptyList(), Look()))
+    }
+
+    private fun guess(look: Look, vararg finishes: String) =
+        Finishes.guess(prices(*finishes), look)!!.let { (if (it.guessed) "looks " else "") + it.price.finish }
+
+    private fun shine(picture: Float, text: Float, whole: Float = maxOf(picture, text)) = Look(shine = Shine(whole, picture, text))
+
+    @Test fun `with only one finish there is nothing to guess`() {
+        assertEquals("Foil", guess(Look(), "Foil"))
+        assertEquals("Normal", guess(shine(0.2f, 0.2f), "Normal"))
+    }
+
+    @Test fun `the printed mark tells foil Magic cards for certain`() {
+        assertEquals("Foil", guess(Look(mark = true), "Normal", "Foil"))
+        assertEquals("Normal", guess(Look(mark = false), "Normal", "Foil"))
+        assertEquals("Normal", guess(Look(mark = false, shine = Shine(0.2f, 0.2f, 0.2f)), "Normal", "Foil"))
+    }
+
+    @Test fun `without a mark the shine decides`() {
+        assertEquals("looks Foil", guess(shine(0.16f, 0.09f, whole = 0.12f), "Normal", "Foil"))
+        assertEquals("looks Normal", guess(shine(0.05f, 0.06f), "Normal", "Foil"))
+        assertEquals("looks Cold Foil", guess(shine(0.14f, 0.04f, whole = 0.08f), "Normal", "Cold Foil"))
+        assertEquals("looks Normal", guess(shine(0.05f, 0.05f), "Normal", "Cold Foil"))
+    }
+
+    @Test fun `Pokemon - it matters where the card shines`() {
+        assertEquals("looks Reverse Holofoil", guess(shine(0.05f, 0.15f), "Normal", "Reverse Holofoil"))
+        assertEquals("looks Normal", guess(shine(0.05f, 0.05f), "Normal", "Reverse Holofoil"))
+        assertEquals("looks Reverse Holofoil", guess(shine(0.05f, 0.15f), "Holofoil", "Reverse Holofoil"))
+        assertEquals("looks Holofoil", guess(shine(0.15f, 0.05f), "Holofoil", "Reverse Holofoil"))
+        assertEquals("looks Holofoil", guess(shine(0.05f, 0.05f), "Holofoil", "Reverse Holofoil"))
+        assertEquals("looks Holofoil", guess(shine(0.15f, 0.05f), "Holofoil", "Normal"))
+        assertEquals("looks Normal", guess(shine(0.05f, 0.05f), "Holofoil", "Normal"))
+        assertEquals("looks Holofoil", guess(shine(0.15f, 0.05f), "Normal", "Holofoil", "Reverse Holofoil"))
+        assertEquals("looks Reverse Holofoil", guess(shine(0.15f, 0.15f), "Normal", "Holofoil", "Reverse Holofoil"))
+    }
+
+    @Test fun `without evidence it is the ordinary version`() {
+        assertEquals("looks Normal", guess(Look(), "Normal", "Foil"))
+        assertEquals("looks Holofoil", guess(Look(), "Reverse Holofoil", "Holofoil"))
+        assertEquals("looks Normal", guess(shine(Float.NaN, Float.NaN, whole = 0.05f), "Normal", "Reverse Holofoil"))
+        assertEquals("looks Unlimited", guess(shine(0.2f, 0.2f), "1st Edition", "Unlimited"))
+    }
+
+    @Test fun `only some cards need a closer look at their shine`() {
+        fun open(look: Look, vararg finishes: String) = Finishes.isOpen(prices(*finishes), look)
+        assertEquals(true, open(Look(), "Normal", "Foil"))
+        assertEquals(true, open(Look(), "Holofoil", "Reverse Holofoil"))
+        assertEquals(false, open(Look(), "Foil"))
+        assertEquals(false, open(Look(), "1st Edition", "Unlimited"))
+        assertEquals(false, open(Look(mark = false), "Normal", "Foil"))
+        assertEquals(false, open(shine(0.05f, 0.05f), "Normal", "Foil"))
+    }
 }
 
 class MoneyTest {

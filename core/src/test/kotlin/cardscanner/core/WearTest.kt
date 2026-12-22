@@ -1,6 +1,7 @@
 package cardscanner.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The limits are those of TCGplayer's conditioning standards. */
@@ -54,5 +55,38 @@ class WearTest {
     fun `more than 24 points is damaged`() {
         assertEquals(Condition.HP, grade(170f, 170f, 170f))
         assertEquals(Condition.DMG, grade(170f, 170f, 170f, 1f))
+    }
+
+    private val near = Wear(emptyList(), emptyList())
+    private val light = Wear(listOf(30f), emptyList())
+    private val heavy = Wear(listOf(170f), emptyList())
+
+    @Test
+    fun `a single picture can be wrong`() {
+        assertNull(Wear.agreed(listOf(near)))
+        assertNull(Wear.agreed(emptyList()))
+        assertEquals(Condition.NM, Wear.agreed(listOf(near, near))?.condition)
+        assertEquals(Condition.HP, Wear.agreed(listOf(heavy, heavy))?.condition)
+    }
+
+    @Test
+    fun `most pictures have to agree`() {
+        assertNull(Wear.agreed(listOf(near, heavy)))
+        assertEquals(Condition.NM, Wear.agreed(listOf(near, heavy, near))?.condition)
+        assertEquals(Condition.HP, Wear.agreed(listOf(heavy, near, heavy))?.condition)
+        assertNull(Wear.agreed(listOf(near, Wear(listOf(100f), emptyList()), Wear(listOf(170f, 170f, 170f, 5f), emptyList()))))
+    }
+
+    @Test
+    fun `between two neighboring grades it is the better one`() {
+        assertEquals(Condition.NM, Wear.agreed(listOf(light, near))?.condition)
+        assertEquals(Condition.LP, Wear.agreed(listOf(light, near, light))?.condition)
+    }
+
+    @Test
+    fun `no answer when most pictures have none`() {
+        assertEquals(Condition.NM, Wear.agreed(listOf(near, null, near))?.condition)
+        assertNull(Wear.agreed(listOf(null, near, null, null, near)))
+        assertNull(Wear.agreed(listOf(null, null)))
     }
 }

@@ -1,5 +1,7 @@
 package cardscanner.core
 
+import kotlin.math.abs
+
 /**
  * How worn the front edges of a card are: the length of every [stretches] of wear along the edge in
  * millimeters, and the area of all [spots] that reach further in, in square millimeters.
@@ -50,5 +52,17 @@ class Wear(val stretches: List<Float>, val spots: List<Float>) {
 
         /** A gap of up to this many millimeters doesn't end a stretch. */
         const val GAP = 5f
+
+        /**
+         * What several pictures of the same card agree on, null being a picture that can't tell. Real
+         * wear looks the same in all of them, while a reflection or a finger doesn't.
+         */
+        fun agreed(measured: List<Wear?>): Wear? {
+            val known = measured.filterNotNull().sortedWith(compareBy({ it.condition }, { it.points }))
+            if (known.size < 2 || 2 * known.size < measured.size) return null
+            val middle = known[(known.size - 1) / 2]
+            val alike = known.count { abs(it.condition.ordinal - middle.condition.ordinal) <= 1 }
+            return middle.takeIf { alike >= 2 && 3 * alike >= 2 * known.size }
+        }
     }
 }

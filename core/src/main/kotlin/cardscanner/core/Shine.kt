@@ -62,7 +62,7 @@ class CardColors private constructor(private val light: FloatArray, private val 
  * the light, and more than 0.11 for foil once the light comes from somewhere else. It doesn't matter
  * which picture is which. NaN for a part that is overexposed.
  */
-class Shine private constructor(
+class Shine internal constructor(
     val whole: Float,
     /** Where most cards have their picture. */
     val picture: Float,
