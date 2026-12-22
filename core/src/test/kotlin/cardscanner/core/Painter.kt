@@ -14,16 +14,20 @@ import java.util.Random
 /** A color as cameras see it: brightness, and two color differences around 128. */
 class Tone(val light: Float, val blue: Float = 128f, val red: Float = 128f)
 
-/** How far a point is outside of a shape; negative inside. */
-typealias Shape = (x: Float, y: Float) -> Float
+/** [outside] says how far a point is outside of the shape; negative inside. The other four are its bounds. */
+class Shape(val left: Float, val top: Float, val right: Float, val bottom: Float, val outside: (x: Float, y: Float) -> Float) {
+    /** What both have in common. */
+    infix fun within(other: Shape) = Shape(left, top, right, bottom) { x, y -> max(outside(x, y), other.outside(x, y)) }
+}
 
-fun box(left: Float, top: Float, right: Float, bottom: Float, corner: Float = 0f): Shape = { x, y ->
+fun box(left: Float, top: Float, right: Float, bottom: Float, corner: Float = 0f) = Shape(left, top, right, bottom) { x, y ->
     val dx = abs(x - (left + right) / 2) - (right - left) / 2 + corner
     val dy = abs(y - (top + bottom) / 2) - (bottom - top) / 2 + corner
     hypot(max(dx, 0f), max(dy, 0f)) + min(max(dx, dy), 0f) - corner
 }
 
-fun disk(cx: Float, cy: Float, radius: Float): Shape = { x, y -> hypot(x - cx, y - cy) - radius }
+fun disk(cx: Float, cy: Float, radius: Float) =
+    Shape(cx - radius, cy - radius, cx + radius, cy + radius) { x, y -> hypot(x - cx, y - cy) - radius }
 
 /** A five-pointed star standing on two points. */
 fun star(cx: Float, cy: Float, radius: Float): Shape {
@@ -33,7 +37,7 @@ fun star(cx: Float, cy: Float, radius: Float): Shape {
     val ex = inner * sin(slice)
     val ey = radius - inner * cos(slice)
     val length = hypot(ex, ey)
-    return { x, y ->
+    return Shape(cx - radius, cy - radius, cx + radius, cy + radius) { x, y ->
         var turn = abs(atan2(x - cx, cy - y)) % (2 * slice)
         if (turn > slice) turn = 2 * slice - turn
         val away = hypot(x - cx, y - cy)
@@ -69,6 +73,7 @@ class Scene(val ground: (x: Float, y: Float) -> Tone) {
         place: (x: Float, y: Float) -> Pair<Float, Float> = { x, y -> x / scale to y / scale },
     ): Picture {
         val planes = Array(3) { FloatArray(width * height) }
+        val near = 1 / scale
         for (py in 0 until height) for (px in 0 until width) {
             val (x, y) = place(px.toFloat(), py.toFloat())
             val ground = ground(x, y)
@@ -76,7 +81,9 @@ class Scene(val ground: (x: Float, y: Float) -> Tone) {
             var blue = ground.blue
             var red = ground.red
             for (layer in layers) {
-                val cover = (0.5f - layer.shape(x, y) * scale).coerceIn(0f, 1f)
+                val shape = layer.shape
+                if (x < shape.left - near || x > shape.right + near || y < shape.top - near || y > shape.bottom + near) continue
+                val cover = (0.5f - shape.outside(x, y) * scale).coerceIn(0f, 1f)
                 if (cover == 0f) continue
                 val tone = layer.tone(x, y)
                 light += (tone.light - light) * cover
