@@ -75,6 +75,13 @@ class CardFrameTest {
     }
 
     @Test
+    fun `a shadow under a bent card isn't its edge`() {
+        for ((name, border) in listOf("yellow" to TestCard.YELLOW, "silver" to TestCard.SILVER)) for (shadow in listOf(0.8f, 1.5f)) {
+            assertFound(TestCard(border, shadow = shadow).photograph(turn = 1f), "$name, shadow of $shadow mm")
+        }
+    }
+
+    @Test
     fun `nothing there, nothing found`() {
         val empty = Scene(TestCard.PAPER).photograph(1200, 1600, 15.7f, noise = 5f)
         assertNull(CardFrame.find(empty, Box(105f, 109f, 1094f, 1490f)))

@@ -95,7 +95,7 @@ private class EdgeFinder(private val picture: Picture, private val outline: Box)
             // A strong line further out is more likely the card's edge than this one.
             val missed = missed(top, t) + missed(right, r) + missed(bottom, b) + missed(left, l)
             val wrong = misshapen / USUAL_ERROR
-            val fit = t.strength + r.strength + b.strength + l.strength - missed / 2 - wrong * wrong / 2 - uneven(t, r, b, l) / 2
+            val fit = t.strength + r.strength + b.strength + l.strength - missed / 2 - wrong * wrong / 2 - uneven(t, r, b, l)
             if (fit > most) {
                 most = fit
                 best = corners
@@ -285,7 +285,7 @@ private class EdgeFinder(private val picture: Picture, private val outline: Box)
             val change = apart(k, 1, 3)
             if (!onlyDarker(tones, 3 * k, 3 * (k + 2 * AROUND))) return@FloatArray change
             val sudden = apart(k, 1, 1) / maxOf(apart(k, AROUND, AROUND), 1f)
-            change * ((sudden - 0.2f) / 0.3f).coerceIn(0f, 1f)
+            minOf(change, FULL_CHANGE) * ((sudden - 0.2f) / 0.3f).coerceIn(0f, 1f)
         }
     }
 
@@ -293,7 +293,7 @@ private class EdgeFinder(private val picture: Picture, private val outline: Box)
     private fun onlyDarker(tones: FloatArray, inside: Int, outside: Int): Boolean {
         val dark = maxOf(tones[inside], 1f)
         val bright = maxOf(tones[outside], 1f)
-        if (dark / bright !in 0.25f..0.95f) return false
+        if (dark > 0.95f * bright) return false
         return (1..2).all { abs((tones[inside + it] - 128) / dark - (tones[outside + it] - 128) / bright) < 0.08f }
     }
 

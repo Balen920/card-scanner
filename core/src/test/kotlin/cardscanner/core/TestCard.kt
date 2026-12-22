@@ -6,11 +6,17 @@ import kotlin.math.sin
 /** A painted card for tests, in millimeters from its top left corner, lying on a table. */
 class TestCard(
     val border: Tone = BLACK, table: Tone = PAPER, private val corner: Float = 3f, borderWidth: Float = 3f, art: Boolean = true,
-    beneath: Pair<Float, Float>? = null,
+    beneath: Pair<Float, Float>? = null, shadow: Float = 0f,
 ) {
     val scene = Scene(table)
 
     init {
+        if (shadow > 0) { // the bottom doesn't lie flat, so there is a deep shadow below it that ends softly
+            scene.paint(box(-1f, 80f, 64f, 88 + 2 * shadow)) { x, y ->
+                val dark = (1.5f - (y - 88) / shadow).coerceIn(0f, 1f) * ((minOf(x + 1, 64 - x)) / 1.5f).coerceIn(0f, 1f)
+                Tone(table.light * (1 - 0.85f * dark), 128 + (table.blue - 128) * (1 - 0.85f * dark), 128 + (table.red - 128) * (1 - 0.85f * dark))
+            }
+        }
         if (beneath != null) { // another card of the same kind sticks out under this one
             val (dx, dy) = beneath
             scene.paint(Tone(70f), box(dx - 0.2f, dy - 0.2f, dx + 63.2f, dy + 88.2f, corner))
@@ -21,8 +27,10 @@ class TestCard(
         val inside = box(borderWidth, borderWidth, 63 - borderWidth, 88 - borderWidth, 1f)
         if (art) {
             scene.paint(Tone(165f, 118f, 138f), inside)
-            scene.paint(box(borderWidth + 2, 11f, 61 - borderWidth, 48f)) { x, y ->
-                Tone(110 + 60 * sin(x / 4) * cos(y / 5), 128 + 35 * sin(x / 9 + y / 7), 128 + 35 * cos(x / 6 - y / 11))
+            // Without a border, the artwork goes up to the edge.
+            val picture = if (borderWidth > 0) box(borderWidth + 2, 11f, 61 - borderWidth, 48f) else box(0f, 0f, 63f, 88f, corner)
+            scene.paint(picture) { x, y ->
+                Tone(115 + 70 * sin(x / 4 + y / 3) * cos(y / 5), 128 + 35 * sin(x / 9 + y / 3), 128 + 35 * cos(x / 3 - y / 5))
             }
             for (row in 0 until 6) for (word in 0 until 5) {
                 scene.paint(Tone(40f), box(8f + 9.5f * word, 55f + 4 * row, 15.5f + 9.5f * word, 56.6f + 4 * row))
@@ -43,11 +51,12 @@ class TestCard(
 
     /**
      * Photographs it with [scale] pixels per millimeter where the outline is, but the card itself
-     * shifted, turned, and seen a little from the side.
+     * shifted, turned, and seen a little from the side. The lower left corner may be [bent] up, which
+     * makes it look that many millimeters shorter.
      */
     fun photograph(
         scale: Float = 15.7f, dx: Float = 0f, dy: Float = 0f, turn: Float = 0f, size: Float = 1f, tilt: Float = 0f,
-        blur: Float = 0.8f, noise: Float = 3f, seed: Long = 1, rotation: Int = 0,
+        blur: Float = 0.8f, noise: Float = 3f, seed: Long = 1, rotation: Int = 0, bent: Float = 0f,
     ): Photo {
         val margin = 7f
         val width = ((63 + 2 * margin) * scale).toInt() / 2 * 2
@@ -68,7 +77,9 @@ class TestCard(
             val v = (-s * p + c * q) / (1 - tilt / 44 * (-s * p + c * q))
             val far = 1 + tilt * v / 44
             val u = (c * p + s * q) * far
-            return u / size + 31.5f to v / size + 44f
+            val card = u / size + 31.5f to v / size + 44f
+            val near = (1 - (card.first + 88 - card.second) / 14).coerceAtLeast(0f) // 1 in the corner, 0 some way off
+            return card.first - bent * near * near to card.second + bent * near * near
         }
         val picture = scene.photograph(width, height, scale * size, blur, noise, seed, rotation) { x, y -> toCard(x / scale - margin, y / scale - margin) }
         val corners = listOf(0f to 0f, 63f to 0f, 63f to 88f, 0f to 88f).map { (x, y) ->
