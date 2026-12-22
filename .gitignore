@@ -1,0 +1,10 @@
+.superpowers/
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+/catalog/out/

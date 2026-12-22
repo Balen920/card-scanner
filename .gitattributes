@@ -1,0 +1,6 @@
+*.jar binary
+*.p12 binary
+*.ttf binary
+*.wav binary
+gradlew text eol=lf
+*.bat text eol=crlf

@@ -1,0 +1,39 @@
+# Tests and builds the app after every change, and offers the result as a download under "Releases".
+name: Build the app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Test the card list script
+        run: python3 -m unittest discover -s catalog
+      - name: Test the scanner, then build the app
+        run: ./gradlew --no-daemon --stacktrace :core:test :app:assembleRelease
+      - name: Offer it as a download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 1.0.${{ github.run_number }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk card-scanner.apk
+          gh release view app >/dev/null 2>&1 || gh release create app --title "Card Scanner" --notes ""
+          gh release upload app card-scanner.apk --clobber
+          gh release edit app --latest --title "Card Scanner $VERSION" --notes "Download card-scanner.apk on your phone and open it. It installs over an older version and keeps your inventory."

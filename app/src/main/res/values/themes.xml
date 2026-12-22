@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="felt">#0E3B3A</color>
+
+    <!-- Only visible for a moment while the app starts; the screens style themselves (ui/Theme.kt). -->
+    <style name="Theme.CardScanner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/felt</item>
+    </style>
+</resources>
