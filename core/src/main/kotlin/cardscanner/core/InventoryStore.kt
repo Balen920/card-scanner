@@ -205,13 +205,14 @@ class InventoryStore(private val db: Db) {
      * Returns null when the line has been removed in the meantime.
      */
     fun correct(line: CardLine, change: (CardLine) -> CardLine): CardLine? = db.transaction {
-        val now = lines("WHERE saved = 0 AND id = ?", line.rowId).firstOrNull()
+        val now = lines("WHERE saved = 0 AND id = ?", line.rowId).firstOrNull() ?: return@transaction null
+        val better = change(now)
         when {
-            now == null -> null
-            now.qty == 1 -> change(now).also(::write)
+            better == now -> now
+            now.qty == 1 -> better.also(::write)
             else -> {
                 write(now.copy(qty = now.qty - 1))
-                change(now).copy(qty = 1).let { it.copy(rowId = insert(it)) }
+                better.copy(qty = 1).let { it.copy(rowId = insert(it)) }
             }
         }
     }
