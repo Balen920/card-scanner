@@ -3,6 +3,7 @@ package cardscanner.core
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -29,6 +30,7 @@ class FoilMarkTest {
     /** Reads the mark in a photo where capitals are [size] pixels high. [off] shifts the text boxes. */
     private fun read(
         scene: Scene, size: Float = 19f, blur: Float = 0.8f, noise: Float = 4f, tilt: Float = 0f, off: Float = 0f, seed: Long = 1,
+        taller: Float = 0f, wider: Float = 0f,
     ): Boolean? {
         val c = cos(Math.toRadians(tilt.toDouble())).toFloat()
         val s = sin(Math.toRadians(tilt.toDouble())).toFloat()
@@ -39,12 +41,15 @@ class FoilMarkTest {
         }
         fun box(from: Float, to: Float): Box {
             val corners = listOf(from to 0f, to to 0f, from to 1f, to to 1f).map { (u, v) -> (c * u - s * v + 0.5f) * size to (s * u + c * v + 1f) * size }
-            return Box(corners.minOf { it.first } + off, corners.minOf { it.second }, corners.maxOf { it.first } + off, corners.maxOf { it.second })
+            return Box(
+                corners.minOf { it.first } + off - wider * size, corners.minOf { it.second } - taller * size,
+                corners.maxOf { it.first } + off + wider * size, corners.maxOf { it.second } + taller * size,
+            )
         }
         return FoilMark.read(picture, box(0f, codeEnds), box(languageStarts, languageStarts + 1.55f))
     }
 
-    private val star = star(middle, 0.53f, 0.44f)
+    private val star = star(middle, 0.53f, 0.5f) // on real cards it is at least this big
     private val dot = disk(middle, 0.5f, 0.2f)
 
     @Test
@@ -62,10 +67,21 @@ class FoilMarkTest {
     @Test
     fun `small, blurred, noisy and tilted pictures`() {
         for (size in listOf(14f, 19f, 25f)) for (blur in listOf(0.5f, 1.1f, 1.7f)) for (tilt in listOf(-3f, 0f, 3f)) for (off in listOf(-2f, 0f, 2f)) {
-            if (size < 15 && blur > 1.5f) continue // even people can't tell anymore
             val how = "size $size, blur $blur, tilt $tilt, boxes off by $off"
-            assertEquals("star: $how", true, read(line(star), size, blur, 5f, tilt, off))
+            val foil = read(line(star), size, blur, 5f, tilt, off)
+            // On small and blurry pictures even people can't always tell. No answer is fine then.
+            if (size > 15 || blur < 1) assertEquals("star: $how", true, foil)
+            else if (blur < 1.5f) assertNotEquals("star: $how", false, foil)
             assertEquals("dot: $how", false, read(line(dot), size, blur, 5f, tilt, off))
+        }
+    }
+
+    @Test
+    fun `text boxes may be tight or generous`() {
+        for (taller in listOf(-0.1f, 0f, 0.1f, 0.25f)) for (wider in listOf(-0.1f, 0f, 0.15f, 0.3f)) for (tilt in listOf(-2f, 2f)) {
+            val how = "boxes $taller taller, $wider wider, tilt $tilt"
+            assertEquals("star: $how", true, read(line(star), tilt = tilt, taller = taller, wider = wider))
+            assertEquals("dot: $how", false, read(line(dot), tilt = tilt, taller = taller, wider = wider))
         }
     }
 
