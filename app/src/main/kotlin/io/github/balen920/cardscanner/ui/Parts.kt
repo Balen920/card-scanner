@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,7 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,7 +44,9 @@ import cardscanner.core.Condition
 import cardscanner.core.LANGUAGES
 import cardscanner.core.Totals
 import cardscanner.core.formatCents
+import coil.compose.AsyncImage
 import io.github.balen920.cardscanner.R
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -48,12 +54,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 
-/** "Kaladesh 235, Foil, Lightly Played": where the card is from, then only what is unusual about this copy. */
+/** "Kaladesh 235, looks Foil, Lightly Played": where the card is from, then only what is unusual about this copy. */
 fun CardLine.details(): String = listOfNotNull(
     "$setName $number".trim(),
     variant.ifEmpty { null },
-    finish.takeIf { it != "Normal" },
-    condition.takeIf { it != Condition.NM }?.title,
+    finish.takeIf { it != "Normal" }?.let { if (finishGuessed) "looks $it" else it },
+    condition.takeIf { it != Condition.NM }?.title?.let { if (conditionGuessed) "looks $it" else it },
     language.takeIf { it != LANGUAGES.first() }?.let { "$it, priced as English" },
 ).joinToString(", ")
 
@@ -83,13 +89,19 @@ fun PriceTag(text: String, valuable: Boolean) {
     }
 }
 
-/** One card in a list. */
+/** One card in a list, in a batch with its number in the stack. */
 @Composable
 fun CardRow(line: CardLine, valuable: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (line.place > 0) {
+            Text(
+                "${line.place}", Modifier.widthIn(min = 34.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(line.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -111,6 +123,32 @@ fun CardRow(line: CardLine, valuable: Boolean, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+/** The picture that was taken of a card somebody has to look at. */
+@Composable
+fun CardPhoto(file: File, modifier: Modifier = Modifier) = AsyncImage(
+    file, "The picture that was taken", modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+    contentScale = ContentScale.Fit,
+)
+
+/** One card that needs a look. */
+@Composable
+fun ReviewRow(photo: File?, title: String, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (photo != null) CardPhoto(photo, Modifier.width(60.dp).height(84.dp)) else Spacer(Modifier.width(60.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

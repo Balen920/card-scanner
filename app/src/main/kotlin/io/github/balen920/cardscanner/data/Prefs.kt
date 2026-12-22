@@ -13,6 +13,8 @@ class Prefs(context: Context) {
     private var sound by mutableStateOf(saved.getBoolean("sounds", true))
     private var buzz by mutableStateOf(saved.getBoolean("vibration", true))
     private var lens by mutableStateOf(saved.getFloat("zoom", 2f))
+    private var flash by mutableStateOf(saved.getBoolean("blink", true))
+    private var numbers by mutableStateOf(saved.getBoolean("measurements", false))
 
     /** Cards at or above this price get their own sound and color. */
     var alertCents: Int
@@ -45,6 +47,22 @@ class Prefs(context: Context) {
         set(value) {
             lens = value
             saved.edit().putFloat("zoom", value).apply()
+        }
+
+    /** Whether the phone's light may blink to tell foil from ordinary cards. */
+    var blink: Boolean
+        get() = flash
+        set(value) {
+            flash = value
+            saved.edit().putBoolean("blink", value).apply()
+        }
+
+    /** Whether to show what the camera measured, for finding out why it guesses wrong. */
+    var measurements: Boolean
+        get() = numbers
+        set(value) {
+            numbers = value
+            saved.edit().putBoolean("measurements", value).apply()
         }
 
     /** When a newer card file was last looked for, in milliseconds since 1970. */

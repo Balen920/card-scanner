@@ -52,8 +52,13 @@ fun SettingsScreen(prefs: Prefs, cards: CardList, onBack: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                 CrashReport()
                 AlertPrice(prefs)
-                Toggle("Sounds", "One each for added, worth pulling out, and needs a look", prefs.sounds) { prefs.sounds = it }
+                Toggle("Sounds", "One when a card was taken, another when it is worth pulling out", prefs.sounds) { prefs.sounds = it }
                 Toggle("Vibration", null, prefs.vibration) { prefs.vibration = it }
+                Toggle(
+                    "Blink the light to spot foil", "Only when a card is left lying, and only if nothing else tells. Never while you feed cards quickly.",
+                    prefs.blink,
+                ) { prefs.blink = it }
+                Toggle("Show measurements", "What the guesses about foil and condition are based on, below each card", prefs.measurements) { prefs.measurements = it }
                 Line()
 
                 Column(Modifier.padding(16.dp)) {
@@ -81,8 +86,17 @@ fun SettingsScreen(prefs: Prefs, cards: CardList, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp)) {
                     Text("About", style = MaterialTheme.typography.titleMedium)
                     Quiet(
-                        "Prices are TCGplayer market prices in US dollars for English cards. They don't change with the condition " +
-                            "you choose. Card list and prices come from TCGCSV.",
+                        "Prices are TCGplayer market prices in US dollars for English cards. They don't change with the condition. " +
+                            "Card list and prices come from TCGCSV.",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Quiet(
+                        "Condition is guessed from the edges of the front, by TCGplayer's rules. The camera can't judge the back, scratches or " +
+                            "creases, or cards without a plain border.",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Quiet(
+                        "Pictures never leave this phone. Only those of cards that need a look are kept, until somebody has settled them.",
                     )
                     Spacer(Modifier.height(8.dp))
                     Quiet(

@@ -1,141 +1,135 @@
 package io.github.balen920.cardscanner.camera
 
-import android.graphics.Rect
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import cardscanner.core.Blinker
 import cardscanner.core.Catalog
-import cardscanner.core.Game
+import cardscanner.core.Finding
 import cardscanner.core.LumaGrid
-import cardscanner.core.OcrLine
-import cardscanner.core.ScanSession
-import cardscanner.core.ScanUpdate
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.nio.Buffer
+import cardscanner.core.Shutter
+import cardscanner.core.Switches
+import cardscanner.core.Take
+import io.github.balen920.cardscanner.data.ReviewPhotos
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** The card outline on the screen, as shares of the upright camera picture. It is always in the middle. */
-data class Outline(val width: Float, val height: Float)
+/** Hears about every card the camera sees. The calls come from other threads, but in order for each card. */
+interface CardListener {
+    /** A picture of it was taken, so the next one can follow. */
+    fun onTaken(take: Take, switches: Switches)
+
+    /** What is known about it by now. [measured] has the numbers behind that. */
+    fun onFound(card: Long, finding: Finding, measured: String)
+
+    /** The camera is closed for good, and all cards have been read. */
+    fun onFinished()
+}
 
 /**
- * Feeds the camera into a [ScanSession]. Every picture is checked for movement; whenever text
- * recognition is free, the part inside the outline is also read. Nothing is stored.
+ * Looks at every camera picture and keeps one of each card, as soon as the card lies there. That
+ * has to be quick, so everything else about the card is left to the [Workbench].
  */
-class FrameAnalyzer(private val onUpdate: (ScanUpdate) -> Unit) : ImageAnalysis.Analyzer, AutoCloseable {
+class FrameAnalyzer(photos: ReviewPhotos, private val listener: CardListener) : ImageAnalysis.Analyzer, AutoCloseable {
 
     @Volatile var outline = Outline(0.7f, 0.75f)
 
-    /** Only recognize cards of this game; null for any. */
-    @Volatile var game: Game? = null
+    /** What applies to the cards from now on. */
+    @Volatile var switches = Switches()
 
     /** False while something else has the screen, so that nothing is added behind it. */
-    @Volatile var active = true
+    @Volatile var isActive = true
 
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    /** Whether the phone's light may blink to tell foil from ordinary cards. */
+    @Volatile var mayBlink = false
 
-    // Everything below is only touched on the executor's thread.
-    private var session: ScanSession? = null
-    private var next: Catalog? = null
-    private var idle = true
-    private var reading = false
-    private var pixels = ByteArray(0)
+    /** Switches the light over, and later back again. */
+    @Volatile var onBlink: (Boolean) -> Unit = {}
 
-    /** Starts using a card list. A newer one takes over once no card is in front of the camera. */
-    fun use(catalog: Catalog) = executor.execute { next = catalog }
+    // Only touched on the executor's thread, apart from what the workbench may do.
+    private val pool = ShotPool(POOL)
+    private val shutter = Shutter()
+    private val blinker = Blinker()
+    private val workbench = Workbench(pool, shutter, blinker, photos, listener)
+
+    /** The card for which the light is blinking. */
+    private var blinkingFor: Long? = null
+
+    fun use(catalog: Catalog) = workbench.use(catalog)
 
     override fun analyze(image: ImageProxy) {
         image.use {
-            next?.takeIf { session == null || idle }?.let {
-                session = ScanSession(it)
-                next = null
-            }
-            val session = session ?: return
-            if (!active) return
-            session.lock = game
-
             val time = image.imageInfo.timestamp / 1_000_000
-            // Camera sensors usually sit sideways in a phone.
-            val turned = image.imageInfo.rotationDegrees % 180 != 0
-            val card = area(image, turned, margin = 0f)
-            val plane = image.planes[0]
-            session.onPicture(
-                LumaGrid.sample(plane.buffer, plane.rowStride, card.left, card.top, card.right, card.bottom, turned), time,
-            )
-            if (!reading) read(session, image, card, turned, time)
+            if (isActive && workbench.isReady) {
+                watch(image, time)
+                blink(image, time, if (mayBlink) shutter.restingCard(BLINK_AFTER) else null)
+            } else if (blinkingFor != null) {
+                blink(image, time, null)
+            }
         }
     }
 
-    private fun read(session: ScanSession, image: ImageProxy, card: Rect, turned: Boolean, time: Long) {
-        val crop = area(image, turned, MARGIN)
-        copyBrightness(image.planes[0], crop)
-        val input = InputImage.fromByteArray(
-            pixels, crop.width(), crop.height(), image.imageInfo.rotationDegrees, InputImage.IMAGE_FORMAT_NV21,
-        )
-        reading = true
-        recognizer.process(input).addOnCompleteListener(executor) { task ->
-            reading = false
-            if (!task.isSuccessful || !active) return@addOnCompleteListener
-            val update = session.onText(lines(task.result, crop, card, turned), time)
-            idle = update is ScanUpdate.Waiting
-            onUpdate(update)
+    private fun watch(image: ImageProxy, time: Long) {
+        var shot: Shot? = null
+        shutter.ready = pool.room > 0
+        val take = shutter.onPicture(survey(image), time) {
+            keep(image)?.let { kept ->
+                shot = kept
+                kept.frame?.softness(kept.picture)
+            }
+        }
+        if (take == null) {
+            shot?.let(pool::giveBack)
+            return
+        }
+        val kept = shot ?: keep(image) ?: return
+        if (take.kind == Take.Kind.MORE) {
+            workbench.add(take.card, kept)
+        } else {
+            val switches = switches
+            listener.onTaken(take, switches)
+            workbench.start(take, switches, kept)
         }
     }
 
-    /** The outline's place in the picture as the sensor sees it. */
-    private fun area(image: ImageProxy, turned: Boolean, margin: Float): Rect {
-        val across = (if (turned) outline.height else outline.width) * (1 + 2 * margin)
-        val down = (if (turned) outline.width else outline.height) * (1 + 2 * margin)
-        // Text recognition needs even numbers of pixels.
-        val width = (image.width * across.coerceAtMost(1f)).toInt() and 1.inv()
-        val height = (image.height * down.coerceAtMost(1f)).toInt() and 1.inv()
+    private fun keep(image: ImageProxy): Shot? = pool.take()?.also { it.fill(image, outline) }
+
+    /** A very coarse look at what is inside the outline. */
+    private fun survey(image: ImageProxy): LumaGrid {
+        // Camera sensors usually sit sideways in a phone.
+        val sideways = image.imageInfo.rotationDegrees % 180 != 0
+        val place = outline
+        val width = (image.width * if (sideways) place.height else place.width).toInt().coerceAtMost(image.width)
+        val height = (image.height * if (sideways) place.width else place.height).toInt().coerceAtMost(image.height)
         val left = (image.width - width) / 2
         val top = (image.height - height) / 2
-        return Rect(left, top, left + width, top + height)
+        val light = image.planes[0]
+        return LumaGrid.sample(light.buffer, light.rowStride, left, top, left + width, top + height, sideways)
     }
 
-    /** Copies the brightness of [crop] into [pixels]; the color part of the format stays neutral grey. */
-    private fun copyBrightness(plane: ImageProxy.PlaneProxy, crop: Rect) {
-        val width = crop.width()
-        val size = width * crop.height()
-        if (pixels.size != size * 3 / 2) pixels = ByteArray(size * 3 / 2).apply { fill(128.toByte(), size) }
-        val buffer = plane.buffer
-        for (row in 0 until crop.height()) {
-            // The cast matters: ByteBuffer.position() doesn't exist on Android before version 14.
-            @Suppress("USELESS_CAST")
-            (buffer as Buffer).position((crop.top + row) * plane.rowStride + crop.left)
-            buffer.get(pixels, row * width, width)
-        }
-    }
-
-    /** Recognized lines, with their positions measured from the outline. */
-    private fun lines(text: Text, crop: Rect, card: Rect, turned: Boolean): List<OcrLine> {
-        val width = (if (turned) card.height() else card.width()).toFloat()
-        val height = (if (turned) card.width() else card.height()).toFloat()
-        val marginX = ((if (turned) crop.height() else crop.width()) - width) / 2
-        val marginY = ((if (turned) crop.width() else crop.height()) - height) / 2
-        return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-            val box = line.boundingBox ?: return@mapNotNull null
-            OcrLine(
-                line.text,
-                (box.left - marginX) / width, (box.top - marginY) / height,
-                (box.right - marginX) / width, (box.bottom - marginY) / height,
-            )
-        }
+    private fun blink(image: ImageProxy, time: Long, resting: Long?) {
+        val lit = blinker.onPicture(time, resting)
+        if (lit != null && pool.room > 1) keep(image)?.let { workbench.addLit(lit, it) }
+        val before = blinkingFor
+        val now = blinker.card
+        if (now == before) return
+        blinkingFor = now
+        shutter.otherLight = now != null
+        onBlink(now != null)
+        before?.let(workbench::endLight)
     }
 
     override fun close() {
-        active = false
-        recognizer.close()
+        isActive = false
+        workbench.close()
     }
 
     companion object {
-        /** Camera pictures and recognized text are handled one after the other on this thread. */
+        /** The camera delivers its pictures on this thread. */
         val executor: Executor = Executors.newSingleThreadExecutor()
 
-        /** How far outside the outline text still counts, for cards that aren't placed exactly. */
-        private const val MARGIN = 0.05f
+        private const val POOL = 8
+
+        /** Milliseconds after which a card has been left lying. */
+        private const val BLINK_AFTER = 300L
     }
 }

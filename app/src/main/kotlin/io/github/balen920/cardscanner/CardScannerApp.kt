@@ -5,6 +5,7 @@ import cardscanner.core.InventoryStore
 import io.github.balen920.cardscanner.data.CardList
 import io.github.balen920.cardscanner.data.CardListWorker
 import io.github.balen920.cardscanner.data.Prefs
+import io.github.balen920.cardscanner.data.ReviewPhotos
 import io.github.balen920.cardscanner.data.openInventory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,9 @@ class CardScannerApp : Application() {
     /** Goes up whenever the inventory changed, so that open screens can refresh. */
     val inventoryChanges = MutableStateFlow(0)
 
+    /** Pictures of the cards that somebody still has to look at. */
+    val photos by lazy { ReviewPhotos(this) }
+
     val cards by lazy {
         CardList(this, prefs, scope) { catalog -> changeInventory { it.reprice(catalog) } }
     }
@@ -41,6 +45,7 @@ class CardScannerApp : Application() {
             cards.load()
             cards.updateIfOld()
         }
+        scope.launch { photos.keepOnly(readInventory { it.photos() }) }
         CardListWorker.schedule(this)
     }
 
@@ -53,7 +58,7 @@ class CardScannerApp : Application() {
     }
 
     /** For work that has to finish even when the screen that started it is closed. */
-    fun launchLasting(block: suspend () -> Unit) {
-        scope.launch { block() }
+    fun launchLasting(on: CoroutineDispatcher = Dispatchers.Default, block: suspend () -> Unit) {
+        scope.launch(on) { block() }
     }
 }

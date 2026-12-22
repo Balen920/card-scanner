@@ -7,14 +7,16 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import io.github.balen920.cardscanner.data.Prefs
 
-/** The sound and buzz for a card that was just added, so that nobody has to look at the screen. */
+/** Sounds and buzzes, so that nobody has to look at the screen. */
 class Feedback(context: Context, private val prefs: Prefs) : AutoCloseable {
 
     /** [buzz] alternates between pause and vibration, in milliseconds. */
     enum class Kind(val sound: Int, val buzz: LongArray) {
+        /** The card was taken, so the next one can follow. */
         ADDED(R.raw.added, longArrayOf(0, 35)),
+
+        /** A card is worth pulling out. */
         VALUABLE(R.raw.valuable, longArrayOf(0, 45, 60, 45, 60, 90)),
-        UNSURE(R.raw.unsure, longArrayOf(0, 60, 90, 60)),
     }
 
     // Played as media, so that the volume keys change it.

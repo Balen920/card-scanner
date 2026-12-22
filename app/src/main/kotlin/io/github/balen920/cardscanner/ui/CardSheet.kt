@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,28 +54,42 @@ import coil.compose.AsyncImage
 import io.github.balen920.cardscanner.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Everything about one line of the batch or inventory, with the other printings to choose from.
- * Choosing one closes the sheet, so that scanning can go on. Without a [line] it only looks cards
- * up by name.
+ * Choosing one is all there is to do, so [onDone] follows. Without a [line] it only looks a card up
+ * by name: any card, or one that wasn't recognized, of which there is a [photo].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardSheet(
-    line: CardLine?, catalog: Catalog?, onChange: (CardLine) -> Unit, onAdd: (Printing) -> Unit,
-    onRemove: () -> Unit, onDismiss: () -> Unit,
+    line: CardLine?, photo: File?, catalog: Catalog?, onChange: (CardLine) -> Unit, onChoose: (Printing) -> Unit,
+    onRemove: () -> Unit, onDone: () -> Unit, onDismiss: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by remember(line?.rowId, photo) { mutableStateOf("") }
     val printings by produceState<List<Printing>?>(null, query, line?.name, catalog) {
         value = if (catalog == null) null else withContext(Dispatchers.Default) { find(catalog, line, query) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-            if (line != null) item(key = "details") { Details(line, catalog, onChange, onRemove, onDismiss) }
+            if (photo != null) {
+                item(key = "photo") {
+                    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                        CardPhoto(photo, Modifier.width(186.dp).height(260.dp))
+                    }
+                }
+            }
+            if (line != null) item(key = "details") { Details(line, catalog, onChange, onRemove, onDone) }
             item(key = "search") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(if (line == null) "Find a card" else "Other printings", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (line != null) "Other printings" else if (photo != null) "Which card is this?" else "Find a card",
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (line == null && photo != null) TextButton(onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                    }
                     OutlinedTextField(
                         query, { query = it }, Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true,
                         placeholder = { Text(if (line == null) "Card name" else "Or look for another card") },
@@ -96,12 +111,8 @@ fun CardSheet(
             }
             items(found, key = { it.id }) { printing ->
                 PrintingRow(printing, named = query.isNotBlank() || printing.name.display != line?.name, chosen = printing.id == line?.cardId) {
-                    if (line == null) {
-                        onAdd(printing)
-                    } else {
-                        onChange(line.withPrinting(printing, Finishes.closest(printing.prices, line.finish)))
-                        onDismiss()
-                    }
+                    if (line == null) onChoose(printing) else onChange(line.withPrinting(printing, Finishes.closest(printing.prices, line.finish)))
+                    onDone()
                 }
             }
         }
@@ -120,7 +131,7 @@ private fun find(catalog: Catalog, line: CardLine?, query: String): List<Printin
 
 @Composable
 private fun Details(
-    line: CardLine, catalog: Catalog?, onChange: (CardLine) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit,
+    line: CardLine, catalog: Catalog?, onChange: (CardLine) -> Unit, onRemove: () -> Unit, onDone: () -> Unit,
 ) {
     val links = LocalUriHandler.current
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -138,8 +149,8 @@ private fun Details(
                 Spacer(Modifier.width(8.dp))
                 Text("This printing is a guess", Modifier.weight(1f), color = lookColor(), style = MaterialTheme.typography.titleSmall)
                 TextButton(onClick = {
-                    onChange(line.copy(unsure = false))
-                    onDismiss()
+                    onChange(line.settled())
+                    onDone()
                 }) { Text("It's right") }
             }
         }
@@ -153,15 +164,17 @@ private fun Details(
                     )
                 }
             }
+            if (line.finishGuessed) Guess("The finish is the camera's guess. Tap one to set it.")
         }
         Chips {
             for (condition in Condition.entries) {
                 FilterChip(
-                    selected = condition == line.condition, onClick = { onChange(line.copy(condition = condition)) },
+                    selected = condition == line.condition, onClick = { onChange(line.withCondition(condition)) },
                     label = { Text(if (condition == line.condition) condition.title else condition.short) },
                 )
             }
         }
+        if (line.conditionGuessed) Guess("The condition is a guess from the edges of the front. Tap one to set it.")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Choice(line.language, LANGUAGES, { it }, { onChange(line.copy(language = it)) }, changed = line.language != LANGUAGES.first())
             Spacer(Modifier.weight(1f))
@@ -179,6 +192,10 @@ private fun Details(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
+
+@Composable
+private fun Guess(text: String) =
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun Chips(content: @Composable () -> Unit) {

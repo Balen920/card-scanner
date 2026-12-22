@@ -141,8 +141,8 @@ fun InventoryScreen(model: InventoryViewModel, alertCents: Int, onBack: () -> Un
             LaunchedEffect(open) { open = null }
         } else {
             CardSheet(
-                line, list.catalog, onChange = model::update, onAdd = {},
-                onRemove = { model.remove(line); open = null }, onDismiss = { open = null },
+                line, line.photo?.let(model.photos::file), list.catalog, onChange = model::update, onChoose = {},
+                onRemove = { model.remove(line); open = null }, onDone = { open = null }, onDismiss = { open = null },
             )
         }
     }

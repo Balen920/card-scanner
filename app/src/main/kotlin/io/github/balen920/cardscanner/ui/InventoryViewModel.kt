@@ -26,6 +26,7 @@ import java.time.LocalDate
 class InventoryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as CardScannerApp
     val cards = app.cards
+    val photos = app.photos
 
     var filter by mutableStateOf(InventoryFilter())
 
