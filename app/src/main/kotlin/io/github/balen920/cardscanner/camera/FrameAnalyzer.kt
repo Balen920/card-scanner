@@ -51,6 +51,9 @@ class FrameAnalyzer(photos: ReviewPhotos, private val listener: CardListener) : 
     private val blinker = Blinker()
     private val workbench = Workbench(pool, shutter, blinker, photos, listener)
 
+    /** The best picture so far of a card that isn't sharp yet. */
+    private var spare: Shot? = null
+
     /** The card for which the light is blinking. */
     private var blinkingFor: Long? = null
 
@@ -77,17 +80,22 @@ class FrameAnalyzer(photos: ReviewPhotos, private val listener: CardListener) : 
                 kept.frame?.softness(kept.picture)
             }
         }
-        if (take == null) {
-            shot?.let(pool::giveBack)
-            return
-        }
-        val kept = shot ?: keep(image) ?: return
-        if (take.kind == Take.Kind.MORE) {
-            workbench.add(take.card, kept)
-        } else {
-            val switches = switches
-            listener.onTaken(take, switches)
-            workbench.start(take, switches, kept)
+        when (take?.kind) {
+            null -> shot?.let(pool::giveBack)
+            Take.Kind.KEEP -> {
+                spare?.let(pool::giveBack)
+                spare = shot
+            }
+            Take.Kind.MORE -> (shot ?: keep(image))?.let { workbench.add(take.card, it) }
+            Take.Kind.NEW, Take.Kind.SILENT, Take.Kind.AFTER_BREAK -> {
+                val best = if (take.useKept) spare else shot
+                val other = if (take.useKept) shot else spare
+                other?.let(pool::giveBack)
+                spare = null
+                val switches = switches
+                listener.onTaken(take, switches)
+                workbench.start(take, switches, best!!)
+            }
         }
     }
 

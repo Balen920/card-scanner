@@ -21,6 +21,9 @@ class ShutterTest {
         val shutter = Shutter()
         val takes = ArrayList<Take>()
         val takenAt = ArrayList<Long>()
+
+        /** Pictures that weren't sharp, but had to be kept in case nothing better follows. */
+        val kept = ArrayList<Take>()
         var checks = 0
         var time = 10_000L
         private var frame = 0
@@ -36,7 +39,9 @@ class ShutterTest {
                     checks++
                     if (now.card != null && now.edges && now.hand < 0.15) now.soft else null
                 }
-                if (take != null) {
+                if (take?.kind == Take.Kind.KEEP) {
+                    kept += take
+                } else if (take != null) {
                     takes += take
                     takenAt += time
                 }
@@ -156,7 +161,7 @@ class ShutterTest {
         val stage = stage { rest(null, 6000) }
         assertEquals(0, stage.new)
         assertTrue("${stage.takes.size} pictures", stage.takes.size <= 1)
-        assertTrue("${stage.checks} checks", stage.checks <= 6)
+        assertTrue("${stage.checks} checks", stage.checks <= 8)
     }
 
     // --- Sharp ------------------------------------------------------------------------------------------
@@ -168,6 +173,30 @@ class ShutterTest {
         val blurry = stage { play(3000) { View(1, soft = 9f) } }
         assertEquals(1, blurry.new)
         assertTrue("taken after ${blurry.takenAt[0] - 10_000} ms", blurry.takenAt[0] - 10_000 in 250..450)
+    }
+
+    @Test fun `a card that is gone before it gets sharp counts all the same`() {
+        for (rest in listOf(100, 165, 230)) {
+            val stage = stage {
+                rest(null, 300)
+                for (card in 1..6) { swap(card - 1, card, 230, soft = 6f); play(rest) { View(card, soft = 6f) } }
+                rest(null, 600)
+            }
+            assertEquals("$rest ms each", 6, stage.new)
+            assertEquals("each is a card of its own", 6, stage.takes.filter { it.kind == Take.Kind.NEW }.map { it.card }.distinct().size)
+            assertTrue("there is a picture for each", stage.takes.filter { it.useKept }.all { take -> stage.kept.any { it.card == take.card } })
+        }
+        val gone = stage { swap(null, 1, soft = 6f); play(130) { View(1, soft = 6f) }; swap(1, 2); rest(2) }
+        assertEquals(listOf(true, false), gone.takes.map { it.useKept })
+    }
+
+    @Test fun `keeps the sharpest picture`() {
+        val clearing = stage { play(99) { View(1, soft = 9f) }; play(66) { View(1, soft = 5f) }; play(500) { View(1, soft = 7f) } }
+        assertEquals("first the blurred one, then the better one", 2, clearing.kept.size)
+        assertTrue("it didn't get better than that", clearing.takes.single().useKept)
+        val sharp = stage { play(99) { View(1, soft = 9f) }; rest(1) }
+        assertFalse("a sharp one came after all", sharp.takes.single().useKept)
+        assertEquals("nothing to keep when it is sharp at once", 0, stage { rest(1) }.kept.size)
     }
 
     @Test fun `gets used to pictures that are never quite sharp`() {

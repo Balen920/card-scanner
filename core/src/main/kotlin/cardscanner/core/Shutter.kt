@@ -1,8 +1,15 @@
 package cardscanner.core
 
 /** A moment at which to take a picture. [card] counts up with every card that is put down. */
-class Take internal constructor(val card: Long, val kind: Kind) {
+class Take internal constructor(
+    val card: Long, val kind: Kind,
+    /** The picture that was last kept is the best one of this card, rather than this one. */
+    val useKept: Boolean = false,
+) {
     enum class Kind {
+        /** There is a card, but the picture isn't sharp. Keep it, in case the card is gone before a better one can be taken. */
+        KEEP,
+
         /** A card that wasn't there before. */
         NEW,
 
@@ -19,7 +26,7 @@ class Take internal constructor(val card: Long, val kind: Kind) {
         fun isCard(match: CardMatch?): Boolean = when (this) {
             SILENT -> match?.isClear == true
             AFTER_BREAK -> match != null
-            NEW, MORE -> true
+            KEEP, NEW, MORE -> true
         }
     }
 }
@@ -34,12 +41,12 @@ class ShutterTuning(
     val coveredFor: Long = 100,
     /** Edges narrower than this many pixels are sharp enough to read everything on the card. */
     val sharp: Float = 2.6f,
-    /** How long a blurred card may keep people waiting. */
-    val patience: Long = 250,
+    /** How long a blurred card may keep people waiting, counted from its first picture. */
+    val patience: Long = 190,
     /** Without edges, a silent picture is taken after this long. */
     val silentAfter: Long = 180,
     /** Looking for the edges takes a while, so not for every picture. */
-    val checkEvery: Long = 90,
+    val checkEvery: Long = 60,
     /** Pictures of one card, and the time between them. */
     val mostTakes: Int = 5,
     val moreEvery: Long = 200,
@@ -53,7 +60,8 @@ class ShutterTuning(
 
 /**
  * Decides when to take a picture: once for every card that is put down, as soon as it lies there
- * and is sharp, so that the next one can follow at once. Which card it is gets worked out later.
+ * and is sharp, so that the next one can follow at once. A card that is gone before that counts,
+ * too, with the best picture there is. Which card it is gets worked out later.
  *
  * It only looks at how the picture changes. A hand reaching in, or another card sliding over the
  * last one, changes most of it for a moment, while a nudge, a shaky hand, glare or refocusing
@@ -78,6 +86,10 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
     /** The card whose picture was taken last and that is still lying there. */
     private class Held(val card: Long, var reference: LumaGrid, var takenAt: Long) {
         var counted = false
+
+        /** Only waiting for a sharper picture before it counts. */
+        var waiting = false
+        var afterBreak = false
         var softness = Float.MAX_VALUE
         var takes = 1
         var followedAt = takenAt
@@ -154,6 +166,7 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
         held?.let { card ->
             if (card.card == known) card.counted = true
             if (isStillThere(card, grid, time, elapsed)) return if (still) again(card, grid, time, edges) else null
+            if (card.waiting) return count(card, useKept = true) // it is gone
         }
         return if (still) first(grid, time, edges) else null
     }
@@ -201,24 +214,30 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
     private fun first(grid: LumaGrid, time: Long, edges: () -> Float?): Take? {
         if (time < checkAt) return null
         checkAt = time + tuning.checkEvery
-        val waited = time - (stillSince ?: time)
         val softness = edges()
-        val card = Held(cards + 1, grid, time)
-        if (softness == null) {
-            if (waited < tuning.silentAfter) return null
-            card.checkAt = time + 150
-        } else {
-            if (softness > sharpEnough() && waited < tuning.patience) return null
-            card.counted = true
-            card.softness = softness
-            lately += softness
-            if (lately.size > 5) lately.removeFirst()
-        }
-        cards++
+        if (softness == null && time - (stillSince ?: time) < tuning.silentAfter) return null
+        val card = Held(++cards, grid, time)
         held = card
-        val kind = if (softness == null) Take.Kind.SILENT else if (maybeSame) Take.Kind.AFTER_BREAK else Take.Kind.NEW
-        if (softness != null) maybeSame = false
-        return Take(card.card, kind)
+        if (softness == null) {
+            card.checkAt = time + 150
+            return Take(card.card, Take.Kind.SILENT)
+        }
+        card.softness = softness
+        card.afterBreak = maybeSame
+        maybeSame = false
+        if (softness <= sharpEnough()) return count(card, useKept = false)
+        card.waiting = true
+        card.checkAt = time + tuning.checkEvery
+        return Take(card.card, Take.Kind.KEEP)
+    }
+
+    /** From now on it counts as a card. */
+    private fun count(card: Held, useKept: Boolean): Take {
+        card.counted = true
+        card.waiting = false
+        lately += card.softness
+        if (lately.size > 5) lately.removeFirst()
+        return Take(card.card, if (card.afterBreak) Take.Kind.AFTER_BREAK else Take.Kind.NEW, useKept)
     }
 
     private fun sharpEnough(): Float =
@@ -226,32 +245,43 @@ class Shutter(private val tuning: ShutterTuning = ShutterTuning()) {
 
     /** Takes another picture of the same card, if that promises to be better. */
     private fun again(card: Held, grid: LumaGrid, time: Long, edges: () -> Float?): Take? {
+        if (card.waiting) {
+            if (time < card.checkAt) return null
+            card.checkAt = time + tuning.checkEvery
+            val softness = edges() ?: Float.MAX_VALUE
+            val isBetter = softness < card.softness
+            if (isBetter) card.softness = softness
+            if (card.softness <= sharpEnough() || time - card.takenAt >= tuning.patience) return count(card, useKept = !isBetter).also { card.takenAt = time }
+            return if (isBetter) Take(card.card, Take.Kind.KEEP) else null
+        }
         if (!card.counted) {
             // Maybe its edges can be made out by now: a finger is gone, or the table under it moved.
             if (time < card.checkAt || card.checks >= 3) return null
             card.checks++
             card.checkAt = time + 250L * card.checks
             card.softness = edges() ?: return null
-            card.counted = true
-            return take(card, grid, time, if (maybeSame) Take.Kind.AFTER_BREAK else Take.Kind.NEW).also { maybeSame = false }
+            card.afterBreak = maybeSame
+            maybeSame = false
+            take(card, grid, time)
+            return count(card, useKept = false)
         }
         if (card.takes >= tuning.mostTakes || time - card.takenAt < tuning.moreEvery) return null
-        if (wanted == card.card) return take(card, grid, time, Take.Kind.MORE)
+        if (wanted == card.card) return take(card, grid, time)
         if (card.softness <= tuning.sharp || card.checks >= 6 || time < card.checkAt) return null
         card.checks++
         card.checkAt = time + tuning.moreEvery
         val softness = edges() ?: return null
         if (softness > 0.7f * card.softness) return null
         card.softness = softness
-        return take(card, grid, time, Take.Kind.MORE)
+        return take(card, grid, time)
     }
 
-    private fun take(card: Held, grid: LumaGrid, time: Long, kind: Take.Kind): Take {
+    private fun take(card: Held, grid: LumaGrid, time: Long): Take {
         card.takes++
         card.takenAt = time
         card.reference = grid
         card.followedAt = time
-        return Take(card.card, kind)
+        return Take(card.card, Take.Kind.MORE)
     }
 
     private companion object {
