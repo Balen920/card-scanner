@@ -4,7 +4,6 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sin
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,9 +101,17 @@ class ShineTest {
     }
 
     @Test
+    fun `says when a result is clear`() {
+        assertTrue(Shine(0.05f, 0.06f, 0.04f).isClear)
+        assertTrue(Shine(0.05f, Float.NaN, 0.04f).isClear)
+        assertTrue(Shine(0.09f, 0.05f, 0.15f).isClear)
+        assertTrue(!Shine(0.08f, 0.09f, 0.05f).isClear)
+        assertTrue(!Shine(0.11f, 0.12f, 0.09f).isClear)
+    }
+
+    @Test
     fun `too bright parts are left out`() {
         val shine = Shine.between(photograph(), photograph(seed = 2) { tone, x, _ -> if (x > 40) Tone(255f) else tone })!!
         assertTrue("$shine", shine.whole < Shine.ORDINARY)
-        assertEquals(shine.whole, shine.whole, 0f)
     }
 }

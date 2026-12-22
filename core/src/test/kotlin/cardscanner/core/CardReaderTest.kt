@@ -157,4 +157,13 @@ class CardReaderTest {
         assertTrue(nothing.names.isEmpty() && nothing.numbers.isEmpty() && nothing.setCodes.isEmpty())
         assertNull(nothing.year)
     }
+
+    @Test fun `passes on what the mark beside the set code says`() {
+        fun mark(line: OcrLine) = reader.read(listOf(CardText.line("Smuggler's Copter", 0.055f), line)).mark
+        fun bottom(text: String, mark: Boolean?) = OcrLine(text, 0.06f, 0.95f, 0.5f, 0.96f, mark)
+        assertEquals(true, mark(bottom("KLD ★ EN SCOTT MURPHY", true)))
+        assertEquals(false, mark(bottom("KLD • EN SCOTT MURPHY", false)))
+        assertEquals(null, mark(bottom("KLD EN SCOTT MURPHY", null)))
+        assertEquals("not a set", null, mark(bottom("QQQ • EN SCOTT MURPHY", true)))
+    }
 }

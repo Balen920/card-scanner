@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /** Plays little scenes in front of the scanner: 30 pictures a second, text recognition on every fifth. */
@@ -32,22 +33,50 @@ class ScanSessionTest {
         private var frame = 0
         private val pending = ArrayDeque<Pair<Long, List<OcrLine>>>()
 
+        // A closer look at a picture takes this long, and only one is possible at a time.
+        var lookTakes = 100
+        var wear: (View) -> Wear? = { null }
+        var shine: (View) -> Shine? = { null }
+        private var look: Pair<Long, Found>? = null
+        val looks = ArrayList<Wanted>()
+
+        // The light reacts this much later.
+        var lightTakes = 100
+        val blinks = ArrayList<Long>()
+        private var blinking = false
+        private val switched = ArrayDeque<Pair<Long, Boolean>>()
+        private var lit = false
+
         fun play(ms: Int, view: (progress: Double) -> View) {
             val frames = ms / 33
             for (i in 0 until frames) {
                 val now = view(i / frames.toDouble())
-                session.onPicture(picture(now), time)
+                while (switched.isNotEmpty() && switched.first().first <= time) lit = switched.removeFirst().second
+                note(session.onPicture(picture(now), time))
+                look?.takeIf { it.first <= time }?.let { (_, found) -> look = null; note(session.onFound(found)) }
+                if (look == null) session.wanted(time)?.let { wanted ->
+                    looks += wanted
+                    look = time + lookTakes to Found(wanted, wear(now), if (wanted.colors) blank else null, if (wanted.before != null && lit) shine(now) else null)
+                }
                 // Text arrives four frames after the picture it was read from.
                 if (frame % 5 == 0) pending += time to now.text.orEmpty()
                 while (pending.isNotEmpty() && pending.first().first <= time - 130) {
                     val (taken, lines) = pending.removeFirst()
-                    val update = session.onText(lines, taken)
-                    updates += update
-                    if (update is ScanUpdate.Added) addedAt += time
+                    note(session.onText(lines, taken))
+                }
+                if (session.blink != blinking) {
+                    blinking = session.blink
+                    if (blinking) blinks += time
+                    switched += time + lightTakes to blinking
                 }
                 frame++
                 time += 33
             }
+        }
+
+        private fun note(update: ScanUpdate?) {
+            updates += update ?: return
+            if (update is ScanUpdate.Added) addedAt += time
         }
 
         fun rest(card: Int, text: List<OcrLine>, ms: Int = 1000) = play(ms) { View(card, text) }
@@ -72,7 +101,9 @@ class ScanSessionTest {
                 view.card == null -> 90.0 + 4 * sin(column * 0.5)
                 else -> texture(view.card, column + view.dx, row + view.dy)
             }
-            (value * view.light).coerceIn(0.0, 255.0)
+            // The phone's own light is much brighter in the middle.
+            val flash = if (lit) 200 / (1 + hypot(column - 12.0, row - 16.0) / 5) else 0.0
+            (value * view.light + flash).coerceIn(0.0, 255.0)
         }
     }
 
@@ -130,6 +161,151 @@ class ScanSessionTest {
             rest(5, bolt11, 300)
         }
         assertEquals(listOf(10, 201, 105, 4, 5), stage.added)
+    }
+
+    // --- Foil and condition ----------------------------------------------------------------------------
+
+    private val blank by lazy {
+        val scene = Scene(Tone(128f)).photograph(64, 90, 1f)
+        CardColors.of(scene, CardFrame(floatArrayOf(0f, 0f, 63f, 0f, 63f, 88f, 0f, 88f)))
+    }
+    private val foil = Shine(0.15f, 0.05f, 0.15f)
+    private val plain = Shine(0.05f, 0.05f, 0.05f)
+    private val fresh = Wear(emptyList(), emptyList())
+    private val worn = Wear(listOf(30f, 30f), emptyList())
+
+    private fun List<OcrLine>.marked(mark: Boolean?) = map { OcrLine(it.text, it.left, it.top, it.right, it.bottom, mark.takeIf { _ -> "KLD" in it.text }) }
+
+    /** A stage on which everything is to be found out. */
+    private fun curious(script: Stage.() -> Unit) = Stage().apply {
+        session.wantsFinish = true
+        session.wantsCondition = true
+        session.mayBlink = true
+        wear = { fresh }
+        script()
+    }
+
+    private fun Stage.outcome(update: Int = 0): String {
+        val (match, look) = updates.mapNotNull {
+            when (it) {
+                is ScanUpdate.Added -> it.match to it.look
+                is ScanUpdate.Corrected -> it.match to it.look
+                else -> null
+            }
+        }[update]
+        return listOfNotNull(Finishes.guess(match.printing.prices, look)?.price?.finish, look.wear?.condition?.name).joinToString(" ")
+    }
+
+    @Test fun `a card that says itself whether it is foil is added as quickly as ever`() {
+        for ((mark, finish) in listOf(false to "Normal", true to "Foil")) {
+            val stage = curious { play(300) { View(null, null) }; rest(1, copter.marked(mark), 3000) }
+            assertEquals(listOf(10), stage.added)
+            assertEquals("$finish NM", stage.outcome())
+            assertTrue("took ${stage.addedAt[0] - 10_300} ms", stage.addedAt[0] - 10_300 < 700)
+            assertEquals("no need for the light", 0, stage.blinks.size)
+        }
+    }
+
+    @Test fun `the light blinks once when only the shine can tell`() {
+        for ((shine, finish) in listOf(foil to "Reverse Holofoil", plain to "Normal")) {
+            val stage = curious { this.shine = { shine }; play(300) { View(null, null) }; rest(3, pikachu, 4000) }
+            assertEquals(listOf(105), stage.added)
+            assertEquals("$finish NM", stage.outcome())
+            assertEquals(1, stage.blinks.size)
+            assertFalse("the light goes back", stage.session.blink)
+            assertTrue("took ${stage.addedAt[0] - 10_300} ms", stage.addedAt[0] - 10_300 < 1_100)
+        }
+    }
+
+    @Test fun `two copies in a row are both added, however much the light changes the picture`() {
+        val stage = curious { shine = { plain }; for (i in 1..3) { rest(3, pikachu, 1200); swap(3, 3) } }
+        assertEquals(listOf(105, 105, 105), stage.added)
+        assertEquals(3, stage.blinks.size)
+    }
+
+    @Test fun `a card taken away right after the beep is followed by the next one`() {
+        val stage = curious {
+            shine = { plain }
+            repeat(3) {
+                val before = added.size
+                while (added.size == before && time < 30_000) rest(3, pikachu, 33)
+                rest(3, pikachu, 150)
+                swap(3, 3)
+            }
+        }
+        assertEquals(listOf(105, 105, 105), stage.added)
+    }
+
+    @Test fun `no blinking for cards that are only sold one way, or when it isn't wanted`() {
+        val lugia = CardText.pokemon("Lugia", "F SIT EN 138/195")
+        assertEquals(0, curious { shine = { foil }; rest(4, lugia, 3000) }.blinks.size)
+        val off = curious { session.mayBlink = false; shine = { foil }; rest(3, pikachu, 3000) }
+        assertEquals(0, off.blinks.size)
+        assertEquals("Normal NM", off.outcome())
+        assertEquals(0, curious { session.wantsFinish = false; shine = { foil }; rest(3, pikachu, 3000) }.blinks.size)
+    }
+
+    @Test fun `a new Magic card only blinks when its mark can't be read`() {
+        val stage = curious { shine = { Shine(0.15f, 0.15f, 0.15f) }; rest(1, copter.marked(null), 3000) }
+        assertEquals("Foil NM", stage.outcome())
+        assertEquals(1, stage.blinks.size)
+        assertEquals("an old one has no mark", 1, curious { shine = { plain }; rest(1, bolt, 3000) }.blinks.size)
+    }
+
+    @Test fun `nothing holds up a card for long`() {
+        // No light, and pictures that can't be judged.
+        val stage = curious { wear = { null }; shine = { null }; play(300) { View(null, null) }; rest(3, pikachu, 4000) }
+        assertEquals(listOf(105), stage.added)
+        assertEquals("Normal", stage.outcome())
+        assertTrue("took ${stage.addedAt[0] - 10_300} ms", stage.addedAt[0] - 10_300 < 1_200)
+        assertFalse(stage.session.blink)
+        // A phone that is much too slow for this.
+        val slow = curious { lookTakes = 900; shine = { foil }; play(300) { View(null, null) }; rest(3, pikachu, 6000) }
+        assertEquals(listOf(105), slow.added)
+        assertTrue("took ${slow.addedAt[0] - 10_300} ms", slow.addedAt[0] - 10_300 < 1_200)
+        assertFalse(slow.session.blink)
+    }
+
+    @Test fun `what is found out later is added later`() {
+        val stage = curious { lookTakes = 500; wear = { worn }; rest(1, copter.marked(true), 4000) }
+        assertEquals(listOf(10), stage.added)
+        assertEquals("Foil", stage.outcome(0))
+        assertEquals("Foil LP", stage.outcome(1))
+    }
+
+    @Test fun `wear has to be seen twice, in still pictures`() {
+        var n = 0
+        val stage = curious { wear = { if (n++ == 0) worn else fresh }; rest(1, copter.marked(false), 3000) }
+        assertEquals("Normal NM", stage.outcome())
+        val moving = curious { wear = { worn }; play(800) { p -> View(1, copter.marked(false), dx = 20 * p, dy = 9 * p) } }
+        assertTrue(moving.looks.none { it.edges })
+    }
+
+    @Test fun `the wear of one card isn't blamed on the next`() {
+        val stage = curious {
+            wear = { if (it.card == 1) worn else fresh }
+            rest(1, copter.marked(false), 700); swap(1, 2, 250); rest(2, elsa, 2500)
+        }
+        assertEquals(listOf(10, 201), stage.added)
+        val elsas = stage.updates.mapNotNull { (it as? ScanUpdate.Added)?.takeIf { a -> a.match.printing.id == 201 }?.look ?: (it as? ScanUpdate.Corrected)?.look }
+        assertTrue(elsas.isNotEmpty() && elsas.last().wear?.condition == Condition.NM)
+        assertTrue(elsas.none { it.wear?.condition == Condition.LP })
+    }
+
+    @Test fun `once everything is known, it stops looking`() {
+        val stage = curious { shine = { plain }; rest(3, pikachu, 6000) }
+        assertTrue("${stage.looks.size} looks", stage.looks.size < 10)
+        val table = curious { wear = { null }; play(5000) { View(null, null) } }
+        assertTrue("${table.looks.size} looks at an empty table", table.looks.size < 4)
+    }
+
+    @Test fun `keeps up with a card a second, even when every card needs the light`() {
+        val stage = curious {
+            shine = { plain }
+            for ((id, text) in listOf(3 to pikachu, 2 to elsa, 4 to bolt, 3 to pikachu, 5 to bolt11)) { swap(null, id, 250); rest(id, text, 850) }
+            rest(5, bolt11, 300)
+        }
+        assertEquals(listOf(105, 201, 4, 105, 5), stage.added)
     }
 
     // --- After a break -------------------------------------------------------------------------------

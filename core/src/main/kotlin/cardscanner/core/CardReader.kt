@@ -1,7 +1,11 @@
 package cardscanner.core
 
 /** One line of recognized text. Positions are fractions of the card: 0,0 is its top left corner, 1,1 the bottom right. */
-class OcrLine(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float) {
+class OcrLine(
+    val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float,
+    /** What [FoilMark] says about the mark between set code and language, if they are in this line. */
+    val mark: Boolean? = null,
+) {
     val middle: Float get() = (top + bottom) / 2
     val height: Float get() = bottom - top
 }
@@ -34,6 +38,15 @@ class Reading(
     val hints: Map<Game, Int>,
     /** The only game that was looked for; null for any. */
     val lock: Game? = null,
+    /** What the mark beside the set code of a Magic card says: true for foil. */
+    val mark: Boolean? = null,
+)
+
+private const val LANGUAGE = "(?:EN|FR|DE|IT|ES|SP|PT|JP|JA|KR|KO|RU|CS|CT|ZH)"
+
+/** "KLD • EN SCOTT MURPHY". With the dot in between, the artist may stick to the language. */
+internal val SET_CODE = Regex(
+    "(?<![A-Za-z0-9])([A-Za-z0-9]{3,5})(?:\\s?[^A-Za-z0-9\\s]{1,2}\\s?($LANGUAGE)|\\s?($LANGUAGE)(?![A-Za-z0-9]))",
 )
 
 /** Picks the useful parts out of the text on a card. */
@@ -45,15 +58,19 @@ class CardReader(private val catalog: Catalog) {
         val setCodes = LinkedHashSet<String>()
         var year: Int? = null
         var illus = false
+        var mark: Boolean? = null
         for (line in sorted) {
             val copyright = isCopyright(line.text)
             readNumbers(line.text, copyright, numbers)
-            if (line.middle > 0.7f) setCodes += readSetCodes(line.text)
+            if (line.middle > 0.7f) readSetCodes(line.text).takeIf { it.isNotEmpty() }?.let {
+                setCodes += it
+                mark = line.mark
+            }
             readYear(line.text, copyright)?.let { year = maxOf(year ?: 0, it) }
             if (Fold.fold(line.text).contains(ILLUS)) illus = true
         }
         val hints = readHints(sorted, numbers, setCodes)
-        return Reading(readNames(sorted, lock, hints, numbers, setCodes), numbers.toList(), setCodes, year, illus, hints, lock)
+        return Reading(readNames(sorted, lock, hints, numbers, setCodes), numbers.toList(), setCodes, year, illus, hints, lock, mark)
     }
 
     // --- Numbers -------------------------------------------------------------------------------
@@ -259,11 +276,6 @@ class CardReader(private val catalog: Catalog) {
         val LOST_SLASH = Regex("(?<![A-Za-z0-9/])($DIGIT{3})[1Il|70]?($DIGIT{3})(?![A-Za-z0-9/])")
         val FOUR_DIGITS = Regex("(?<![A-Za-z0-9/])(?:([CURMLSTP])\\s?)?($DIGIT{4})(?![A-Za-z0-9/])")
         val PROMO = Regex("(?<![A-Za-z0-9])(SWSH|SM|XY|BW|DP|HGSS|SVP|SVE|MEP|MEE)\\s?(?:EN\\s?)?($DIGIT{1,3})(?![A-Za-z0-9/])")
-        const val LANGUAGE = "(?:EN|FR|DE|IT|ES|SP|PT|JP|JA|KR|KO|RU|CS|CT|ZH)"
-        // "KLD • EN SCOTT MURPHY". With the dot in between, the artist may stick to the language.
-        val SET_CODE = Regex(
-            "(?<![A-Za-z0-9])([A-Za-z0-9]{3,5})(?:\\s?[^A-Za-z0-9\\s]{1,2}\\s?$LANGUAGE|\\s?$LANGUAGE(?![A-Za-z0-9]))",
-        )
         val LORCANA_SET = Regex("^\\s?[^A-Za-z0-9]{0,3}\\s?$LANGUAGE\\s?[^A-Za-z0-9]{0,3}\\s?([A-Z]?$DIGIT{1,2})(?![A-Za-z0-9])")
         val YEAR = Regex("(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])")
         val YEAR_RANGE = Regex("(?<![0-9])19[0-9]{2}\\s?[-–—]\\s?(?:19|20)[0-9]{2}(?![0-9])")

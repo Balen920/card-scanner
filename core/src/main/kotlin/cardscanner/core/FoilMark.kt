@@ -18,6 +18,12 @@ class Box(val left: Float, val top: Float, val right: Float, val bottom: Float) 
  */
 object FoilMark {
 
+    /** Where the set code and the language stand in a line of text that has both. The mark is between them. */
+    fun place(text: String): Pair<IntRange, IntRange>? {
+        val found = SET_CODE.find(text)?.groups ?: return null
+        return (found[1] ?: return null).range to (found[2] ?: found[3] ?: return null).range
+    }
+
     /**
      * True for a star, false for a dot, null when it can't be told. [code] and [language] are where
      * the set code and the language stand.

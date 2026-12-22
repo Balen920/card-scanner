@@ -56,6 +56,9 @@ class CardFrame(private val corners: FloatArray) {
         const val WIDTH = 63f
         const val HEIGHT = 88f
 
+        /** A card that fits exactly into a part of the picture. */
+        fun of(outline: Box): CardFrame = with(outline) { CardFrame(floatArrayOf(left, top, right, top, right, bottom, left, bottom)) }
+
         /** Finds the card that lies roughly inside [outline]; null when its edges can't be made out. */
         fun find(picture: Picture, outline: Box): CardFrame? = EdgeFinder(picture, outline).find()
     }

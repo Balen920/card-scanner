@@ -55,10 +55,12 @@ class Wear(val stretches: List<Float>, val spots: List<Float>) {
 
         /**
          * What several pictures of the same card agree on, null being a picture that can't tell. Real
-         * wear looks the same in all of them, while a reflection or a finger doesn't.
+         * wear looks the same in all of them, while a reflection or a finger doesn't. Nothing makes a
+         * worn edge look untouched, though, so that has to be seen only once.
          */
         fun agreed(measured: List<Wear?>): Wear? {
             val known = measured.filterNotNull().sortedWith(compareBy({ it.condition }, { it.points }))
+            if (measured.size == 1 && known.singleOrNull()?.points == 0) return known.single()
             if (known.size < 2 || 2 * known.size < measured.size) return null
             val middle = known[(known.size - 1) / 2]
             val alike = known.count { abs(it.condition.ordinal - middle.condition.ordinal) <= 1 }

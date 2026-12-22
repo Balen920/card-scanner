@@ -19,6 +19,9 @@ class CardSet internal constructor(
     val supplemental: Boolean,
 ) {
     val year: Int = released.take(4).toIntOrNull() ?: 0
+
+    /** Since Magic 2015, a mark beside the set code says whether a card is foil. */
+    val hasFoilMark: Boolean get() = game == Game.MAGIC && released >= "2014-07"
 }
 
 class CardName internal constructor(val index: Int, val game: Game, val display: String, val aliases: List<String>)

@@ -7,7 +7,11 @@ import kotlin.math.sqrt
  * The colors of a card in one picture, in small cells, to compare it with another picture of the
  * same card. Positions are in millimeters from its top left corner and may lie a little outside.
  */
-class CardColors private constructor(private val light: FloatArray, private val blue: FloatArray, private val red: FloatArray) {
+class CardColors private constructor(
+    private val light: FloatArray, private val blue: FloatArray, private val red: FloatArray,
+    /** Where the card was in the picture. */
+    val frame: CardFrame,
+) {
 
     fun light(x: Float, y: Float): Float = between(light, x, y)
 
@@ -52,7 +56,7 @@ class CardColors private constructor(private val light: FloatArray, private val 
                 blue[i] = picture.blue(x, y)
                 red[i] = picture.red(x, y)
             }
-            return CardColors(light, blue, red)
+            return CardColors(light, blue, red, frame)
         }
     }
 }
@@ -69,6 +73,9 @@ class Shine internal constructor(
     /** Where most cards have their text. */
     val text: Float,
 ) {
+    /** Whether this is far enough from the line between ordinary cards and foil not to need a second look. */
+    val isClear: Boolean get() = listOf(whole, picture, text).filterNot { it.isNaN() }.max().let { it < 0.075f || it > 0.13f }
+
     override fun toString() = "Shine(whole %.3f, picture %.3f, text %.3f)".format(whole, picture, text)
 
     companion object {
@@ -77,6 +84,12 @@ class Shine internal constructor(
 
         /** Only foil shines more than this. */
         const val FOIL = 0.1f
+
+        /** What several pictures show on average. */
+        fun middle(shines: List<Shine>): Shine {
+            fun middle(part: (Shine) -> Float) = shines.map(part).filterNot { it.isNaN() }.sorted().let { if (it.isEmpty()) Float.NaN else it[it.size / 2] }
+            return Shine(middle { it.whole }, middle { it.picture }, middle { it.text })
+        }
 
         /** Null when they don't show the same card, or not well enough. */
         fun between(one: CardColors, other: CardColors): Shine? {

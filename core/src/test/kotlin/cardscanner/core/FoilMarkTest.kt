@@ -86,4 +86,16 @@ class FoilMarkTest {
         assertNull(FoilMark.read(picture, Box(0f, 20f, 40f, 40f), Box(150f, 20f, 180f, 40f)))
         assertNull(FoilMark.read(picture, Box(60f, 20f, 90f, 40f), Box(0f, 20f, 40f, 40f)))
     }
+
+    private fun place(text: String) = FoilMark.place(text)?.let { (code, language) -> text.substring(code) to text.substring(language) }
+
+    @Test
+    fun `knows where the mark must be in a line of text`() {
+        assertEquals("OTJ" to "EN", place("OTJ • EN SCOTT MURPHY"))
+        assertEquals("KLD" to "EN", place("KLD★EN SCOTT MURPHY"))
+        assertEquals("BLB" to "DE", place("BLB * DE"))
+        assertEquals("it is often not read at all", "DSK" to "EN", place("DSK EN Chris Rahn"))
+        assertEquals("KLD" to "EN", place("235/264 R KLD • EN"))
+        for (text in listOf("Flying, haste", "™ & © 2016 Wizards of the Coast", "", "146/249")) assertNull(text, place(text))
+    }
 }
