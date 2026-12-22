@@ -12,9 +12,9 @@ data class Switches(
 class Finding(
     /** Null when it wasn't recognized. */
     val match: CardMatch?,
-    val look: Look = Look(),
+    val look: Look,
     /** The file with its picture, in case somebody has to look at it later. */
-    val photo: String? = null,
+    val photo: String,
 )
 
 /**
@@ -81,12 +81,11 @@ class Intake(private val store: InventoryStore) {
         pile.firstOrNull { it.number == card }?.let { return improve(it, finding, time) }
         val new = waiting.remove(card) ?: return News.NOTHING // somebody took it back
         val match = finding.match
-        val digging = isBeingDugUp(new, match?.printing?.name)
+        if (!new.kind.isCard(match) || isBeingDugUp(new, match?.printing?.name)) return News.NOTHING
         if (match == null) {
-            if (new.kind == Take.Kind.NEW && !digging && finding.photo != null) putAside(new, finding.photo, finding.look)
+            putAside(new, finding)
             return News.NOTHING
         }
-        if (digging || (new.kind == Take.Kind.SILENT && !match.isClear)) return News.NOTHING
         if (new.kind == Take.Kind.AFTER_BREAK) {
             val top = pile.lastOrNull()
             if (top != null && top.name == match.printing.name) return News.NOTHING
@@ -125,11 +124,11 @@ class Intake(private val store: InventoryStore) {
         if (pile.size > REMEMBERED) pile.removeFirst()
     }
 
-    private fun putAside(card: Card, photo: String, look: Look) {
+    private fun putAside(card: Card, finding: Finding) {
         val switches = card.switches
         card.unknown = store.add(
             Unknown(
-                0, photo, store.nextPlace(), switches.condition ?: look.wear?.condition ?: Condition.NM,
+                0, finding.photo, store.nextPlace(), switches.condition ?: finding.look.wear?.condition ?: Condition.NM,
                 conditionGuessed = switches.condition == null, switches.language, switches.foil == true, card.time,
             ),
         )
@@ -191,7 +190,7 @@ class Intake(private val store: InventoryStore) {
     /** Adds a card that somebody looked up by name. It counts as put down now. */
     fun add(printing: Printing, switches: Switches, time: Long) {
         val card = Card(BY_HAND, Take.Kind.NEW, switches, time)
-        put(card, CardMatch(printing, certain = true, nameScore = 1f, sightings = 1), Finding(null))
+        put(card, CardMatch(printing, certain = true, nameScore = 1f, sightings = 1), Finding(null, Look(), photo = ""))
         card.line = null
     }
 

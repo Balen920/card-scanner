@@ -13,7 +13,14 @@ class Take internal constructor(val card: Long, val kind: Kind) {
         SILENT,
 
         /** Nothing was looked at for a while. This may be the card from before, seen from another angle. */
-        AFTER_BREAK,
+        AFTER_BREAK;
+
+        /** Whether it is a card, now that it was read as [match]. */
+        fun isCard(match: CardMatch?): Boolean = when (this) {
+            SILENT -> match?.isClear == true
+            AFTER_BREAK -> match != null
+            NEW, MORE -> true
+        }
     }
 }
 
