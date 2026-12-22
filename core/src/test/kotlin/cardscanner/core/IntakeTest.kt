@@ -183,6 +183,12 @@ class IntakeTest {
         assertFalse(line.unsure)
         assertNull(line.photo)
         assertEquals(1, line.place)
+
+        val misread = take()
+        find(misread, terror, certain = false)
+        find(misread, copter)
+        assertEquals("the same card again", News.NOTHING, scan(copter, Take.Kind.AFTER_BREAK))
+        assertEquals(listOf(5 to 1, forest to 1, copter to 1), batch())
     }
 
     @Test fun `a better picture gets a card off the review pile`() {

@@ -178,13 +178,14 @@ class InventoryStoreTest {
         assertNull("the picture has done its job", line.photo)
     }
 
-    @Test fun `unrecognized cards stay on the pile when the batch is saved or thrown away`() {
+    @Test fun `unrecognized cards stay on the pile when the batch is saved, and go with it when it is thrown away`() {
         scan(4); unknown("a.jpg")
         store.saveBatch()
-        assertEquals(1, store.unknowns().size)
+        assertEquals("a.jpg", store.unknowns().single().photo)
         assertEquals("its number belonged to that batch", 0, store.unknowns().single().place)
-        scan(4); store.discardBatch()
-        assertEquals(1, store.unknowns().size)
+        scan(4); unknown("b.jpg")
+        store.discardBatch()
+        assertEquals("those cards may not even be yours", listOf("a.jpg"), store.unknowns().map { it.photo })
         store.remove(store.unknowns().single())
         assertTrue(store.unknowns().isEmpty())
     }

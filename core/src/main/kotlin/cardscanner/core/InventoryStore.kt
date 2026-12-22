@@ -242,13 +242,14 @@ class InventoryStore(private val db: Db) {
             GROUP BY card_id, finish, condition, language
             """.trimIndent(),
         )
+        db.run("UPDATE unknown SET place = 0")
         discardBatch()
     }
 
-    /** Forgets the batch; for finding out what a stack is worth without owning it. The review pile stays. */
-    fun discardBatch() {
+    /** Forgets the batch; for finding out what a stack is worth without owning it. */
+    fun discardBatch(): Unit = db.transaction {
         db.run("DELETE FROM line WHERE saved = 0")
-        db.run("UPDATE unknown SET place = 0")
+        db.run("DELETE FROM unknown WHERE place > 0")
     }
 
     // --- The review pile ---------------------------------------------------------------------------

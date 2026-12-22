@@ -145,6 +145,7 @@ class Intake(private val store: InventoryStore) {
             card.line = store.correct(before) { now ->
                 better.copy(rowId = now.rowId, qty = now.qty, time = now.time, place = now.place)
             }
+            card.name = match.printing.name
             if ((before.cents ?: 0) >= alertCents) return News.NOTHING // that is known already
         } else if (unknown != null) {
             store.remove(unknown)
